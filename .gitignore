@@ -1,0 +1,22 @@
+# Data, weights and experiment outputs never go into git
+data/
+runs/
+mlruns/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv.nosync/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

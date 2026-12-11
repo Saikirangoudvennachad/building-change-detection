@@ -1,0 +1,104 @@
+"""Shared pieces for training and evaluation: device choice, loss, evaluation loop, checkpoints."""
+
+from __future__ import annotations
+
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+from torch.utils.data import DataLoader
+
+from .metrics import ChangeMetrics
+from .models import build_model
+
+
+def pick_device(name: str = "auto") -> torch.device:
+    if name != "auto":
+        return torch.device(name)
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("cpu")
+
+
+def seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+class BCEDiceLoss(nn.Module):
+    """BCE handles per-pixel calibration; soft Dice counters the class imbalance (few changed pixels)."""
+
+    def __init__(self, dice_weight: float = 1.0, eps: float = 1.0):
+        super().__init__()
+        self.dice_weight = dice_weight
+        self.eps = eps
+
+    def forward(self, logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        bce = F.binary_cross_entropy_with_logits(logits, target)
+        prob = torch.sigmoid(logits)
+        dims = tuple(range(1, prob.ndim))
+        inter = (prob * target).sum(dims)
+        dice = 1 - (2 * inter + self.eps) / (prob.sum(dims) + target.sum(dims) + self.eps)
+        return bce + self.dice_weight * dice.mean()
+
+
+BINS = 1000  # probability resolution for thresholding (thresholds are multiples of 1/BINS)
+
+
+def prob_bins(prob: torch.Tensor) -> torch.Tensor:
+    """Bin index in [0, BINS-1] for each probability; pixel is 'change' at threshold t iff bin >= round(t*BINS)."""
+    return (prob * BINS).floor().clamp_(0, BINS - 1).long()
+
+
+def binarize(prob: torch.Tensor, threshold: float) -> torch.Tensor:
+    return prob_bins(prob) >= round(threshold * BINS)
+
+
+@torch.no_grad()
+def evaluate(model: nn.Module, loader: DataLoader, device: torch.device, threshold: float = 0.5) -> ChangeMetrics:
+    model.eval()
+    metrics = ChangeMetrics()
+    for batch in loader:
+        prob = torch.sigmoid(model(batch["a"].to(device), batch["b"].to(device))).cpu()
+        metrics.update(binarize(prob, threshold), batch["mask"] > 0.5)
+    return metrics
+
+
+@torch.no_grad()
+def probability_histograms(model: nn.Module, loader: DataLoader, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """Counts of changed / unchanged pixels per probability bin, over the whole loader."""
+    model.eval()
+    pos = torch.zeros(BINS, dtype=torch.long)
+    neg = torch.zeros(BINS, dtype=torch.long)
+    for batch in loader:
+        prob = torch.sigmoid(model(batch["a"].to(device), batch["b"].to(device))).cpu()
+        bins, target = prob_bins(prob), batch["mask"] > 0.5
+        pos += torch.bincount(bins[target], minlength=BINS)
+        neg += torch.bincount(bins[~target], minlength=BINS)
+    return pos, neg
+
+
+def metrics_from_histograms(pos: torch.Tensor, neg: torch.Tensor, threshold: float) -> ChangeMetrics:
+    k = round(threshold * BINS)
+    return ChangeMetrics(tp=int(pos[k:].sum()), fp=int(neg[k:].sum()),
+                         fn=int(pos[:k].sum()), tn=int(neg[:k].sum()))
+
+
+def save_checkpoint(path: Path, model: nn.Module, model_name: str, model_kwargs: dict, extra: dict) -> None:
+    # write to a temp file and rename, so a stop mid-save never leaves a corrupt checkpoint
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    torch.save({"model": model_name, "model_kwargs": model_kwargs, "state_dict": model.state_dict(), **extra}, tmp)
+    tmp.replace(path)
+
+
+def load_checkpoint(path: str | Path, device: torch.device) -> tuple[nn.Module, dict]:
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    model = build_model(ckpt["model"], **ckpt.get("model_kwargs", {}))
+    model.load_state_dict(ckpt["state_dict"])
+    return model.to(device).eval(), ckpt
