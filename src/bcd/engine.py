@@ -90,6 +90,26 @@ def metrics_from_histograms(pos: torch.Tensor, neg: torch.Tensor, threshold: flo
                          fn=int(pos[:k].sum()), tn=int(neg[:k].sum()))
 
 
+def rng_state() -> dict:
+    """Random-number state that affects training (dropout, stochastic depth, init), for exact resume."""
+    state = {"torch": torch.get_rng_state(), "numpy": np.random.get_state(), "python": random.getstate()}
+    if torch.backends.mps.is_available():
+        state["mps"] = torch.mps.get_rng_state()
+    if torch.cuda.is_available():
+        state["cuda"] = torch.cuda.get_rng_state_all()
+    return state
+
+
+def set_rng_state(state: dict) -> None:
+    torch.set_rng_state(state["torch"])
+    np.random.set_state(state["numpy"])
+    random.setstate(state["python"])
+    if "mps" in state and torch.backends.mps.is_available():
+        torch.mps.set_rng_state(state["mps"])
+    if "cuda" in state and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(state["cuda"])
+
+
 def save_checkpoint(path: Path, model: nn.Module, model_name: str, model_kwargs: dict, extra: dict) -> None:
     # write to a temp file and rename, so a stop mid-save never leaves a corrupt checkpoint
     tmp = path.with_suffix(path.suffix + ".tmp")

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from torch import nn
 
+from .segformer_cd import SegFormerCD
 from .siamese_unet import SiameseUNet
 
 MODELS = {
     "siamese_unet": SiameseUNet,
+    "segformer_b0": SegFormerCD,  # MiT-B0 layout, trained from scratch
 }
 
 

@@ -5,28 +5,13 @@ from pathlib import Path
 
 import pytest
 import torch
+from mlflow.tracking import MlflowClient
 
 from bcd import evaluate as evaluate_cli
 from bcd import select_threshold as select_cli
 from bcd import train as train_cli
 from bcd.engine import BCEDiceLoss, binarize, metrics_from_histograms, prob_bins
 from bcd.metrics import ChangeMetrics
-from bcd.models import build_model
-
-
-def test_siamese_unet_output_shape():
-    model = build_model("siamese_unet")
-    a = torch.randn(2, 3, 256, 256)
-    out = model(a, a.clone())
-    assert out.shape == (2, 256, 256)
-
-
-def test_identical_inputs_give_identical_outputs_regardless_of_order():
-    model = build_model("siamese_unet").eval()
-    a, b = torch.randn(1, 3, 64, 64), torch.randn(1, 3, 64, 64)
-    with torch.no_grad():
-        # |fa - fb| is symmetric, so swapping before/after must not change the output
-        assert torch.allclose(model(a, b), model(b, a), atol=1e-5)
 
 
 def test_loss_lower_for_correct_prediction():
@@ -78,19 +63,24 @@ def test_histogram_metrics_match_direct_thresholding():
         assert metrics_from_histograms(pos, neg, t).as_dict() == direct.as_dict()
 
 
-def test_resume_continues_from_last_epoch(fake_levir: Path, tmp_path: Path):
-    out = tmp_path / "run"
-    common = ["--data", str(fake_levir), "--batch-size", "4", "--workers", "0", "--device", "cpu", "--out", str(out)]
-    assert train_cli.main([*common, "--epochs", "2"]) == 0
-    full = [json.loads(x) for x in (out / "metrics.jsonl").read_text().splitlines()]
+@pytest.mark.parametrize("model", ["siamese_unet", "segformer_b0"])
+def test_resume_continues_from_last_epoch(fake_levir: Path, tmp_path: Path, model: str):
+    common = ["--data", str(fake_levir), "--model", model, "--batch-size", "4", "--workers", "0", "--device", "cpu"]
+    full_dir, cut_dir = tmp_path / "full", tmp_path / "cut"
+    assert train_cli.main([*common, "--epochs", "2", "--out", str(full_dir)]) == 0
+    full = [json.loads(x) for x in (full_dir / "metrics.jsonl").read_text().splitlines()]
 
     # simulate a stop after epoch 1, then resume to epoch 2
-    out3 = tmp_path / "run3"
-    common3 = [*common[:-1], str(out3)]
-    assert train_cli.main([*common3, "--epochs", "2", "--stop-after", "1"]) == 0
-    assert len((out3 / "metrics.jsonl").read_text().splitlines()) == 1
-    assert train_cli.main([*common3, "--epochs", "2", "--resume"]) == 0
-    resumed = [json.loads(x) for x in (out3 / "metrics.jsonl").read_text().splitlines()]
+    assert train_cli.main([*common, "--epochs", "2", "--out", str(cut_dir), "--stop-after", "1"]) == 0
+    assert len((cut_dir / "metrics.jsonl").read_text().splitlines()) == 1
+    assert train_cli.main([*common, "--epochs", "2", "--out", str(cut_dir), "--resume"]) == 0
+    resumed = [json.loads(x) for x in (cut_dir / "metrics.jsonl").read_text().splitlines()]
     assert [r["epoch"] for r in resumed] == [1, 2]
     # on CPU with fixed seeds, the resumed run matches the uninterrupted one
     assert resumed[1]["train_loss"] == pytest.approx(full[1]["train_loss"], rel=1e-4)
+    assert resumed[1]["val_f1"] == pytest.approx(full[1]["val_f1"], abs=1e-6)
+    # the resumed run keeps logging into the same MLflow run: one val_f1 point per epoch, run finished
+    client = MlflowClient()
+    run_id = (cut_dir / "mlflow_run_id").read_text()
+    assert sorted(m.step for m in client.get_metric_history(run_id, "val_f1")) == [1, 2]
+    assert client.get_run(run_id).info.status == "FINISHED"

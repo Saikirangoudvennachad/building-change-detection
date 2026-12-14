@@ -32,3 +32,18 @@ def fake_levir(tmp_path: Path) -> Path:
     make_fake_levir(root, "train", n=2)
     make_fake_levir(root, "val", n=1, seed=1)
     return root
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_mlflow(tmp_path_factory):
+    """All tests log to one throwaway SQLite store, never to the project's mlruns/."""
+    import os
+
+    db = tmp_path_factory.mktemp("mlruns") / "mlflow.db"
+    old = os.environ.get("MLFLOW_TRACKING_URI")
+    os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{db}"
+    yield os.environ["MLFLOW_TRACKING_URI"]
+    if old is None:
+        os.environ.pop("MLFLOW_TRACKING_URI", None)
+    else:
+        os.environ["MLFLOW_TRACKING_URI"] = old

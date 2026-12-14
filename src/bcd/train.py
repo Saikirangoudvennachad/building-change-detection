@@ -19,8 +19,9 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader, Subset
 
+from . import tracking
 from .data import LevirCD
-from .engine import BCEDiceLoss, evaluate, pick_device, save_checkpoint, seed_everything
+from .engine import BCEDiceLoss, evaluate, pick_device, rng_state, save_checkpoint, seed_everything, set_rng_state
 from .models import build_model, count_parameters
 
 
@@ -47,6 +48,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--resume", action="store_true", help="continue from <out>/last.pt if it exists")
     ap.add_argument("--stop-after", type=int, default=0, help="debug: stop after this epoch (simulates an interruption)")
+    ap.add_argument("--tracking-uri", default=None, help=f"MLflow store (default {tracking.DEFAULT_URI})")
+    ap.add_argument("--no-mlflow", action="store_true", help="do not log to MLflow")
     ap.add_argument("--limit-images", type=int, default=0, help="debug: use only the first N train/val images")
     return ap.parse_args(argv)
 
@@ -91,6 +94,19 @@ def main(argv: list[str] | None = None) -> int:
     (args.out / "config.json").write_text(json.dumps(config, indent=2))
     print(json.dumps(config, indent=2))
 
+    run_id = None if args.no_mlflow else tracking.start_run(args.out, config, args.tracking_uri, resume=args.resume)
+    try:
+        return _train_loop(args, config, model, model_kwargs, criterion, optimizer, scheduler,
+                           train_ds, train_set, val_loader, device, run_id)
+    except BaseException as exc:
+        if run_id:
+            tracking.end_run(run_id, "KILLED" if isinstance(exc, KeyboardInterrupt) else "FAILED", args.tracking_uri)
+        raise
+
+
+def _train_loop(args, config, model, model_kwargs, criterion, optimizer, scheduler,
+                train_ds, train_set, val_loader, device, run_id) -> int:
+    loader_kw = {"num_workers": args.workers, "persistent_workers": False}
     best_f1, start_epoch, log_path = -1.0, 0, args.out / "metrics.jsonl"
     last_path = args.out / "last.pt"
     if args.resume and last_path.exists():
@@ -99,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
         start_epoch, best_f1 = state["epoch"], state["best_f1"]
+        if "rng" in state:
+            set_rng_state(state["rng"])
         # keep the log consistent with the checkpoint we resume from
         kept = [line for line in log_path.read_text().splitlines() if json.loads(line)["epoch"] <= start_epoch]
         log_path.write_text("".join(line + "\n" for line in kept))
@@ -130,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
                   "lr": scheduler.get_last_lr()[0], **{f"val_{k}": v for k, v in val.items()}}
         with log_path.open("a") as f:
             f.write(json.dumps(record) + "\n")
+        if run_id:
+            tracking.log_metrics(run_id, tracking.epoch_metrics(record), step=epoch + 1, uri=args.tracking_uri)
         print(f"epoch {epoch + 1:3d}/{args.epochs}  loss {record['train_loss']:.4f}  "
               f"val F1 {val['f1']:.4f}  IoU {val['iou']:.4f}  P {val['precision']:.4f}  R {val['recall']:.4f}  "
               f"({train_time:.0f}s)", flush=True)
@@ -140,11 +160,19 @@ def main(argv: list[str] | None = None) -> int:
             save_checkpoint(args.out / "best.pt", model, args.model, model_kwargs, extra)
         save_checkpoint(last_path, model, args.model, model_kwargs,
                         {**extra, "best_f1": best_f1, "optimizer": optimizer.state_dict(),
-                         "scheduler": scheduler.state_dict()})
+                         "scheduler": scheduler.state_dict(), "rng": rng_state()})
         if args.stop_after and epoch + 1 >= args.stop_after:
             print(f"stopping after epoch {epoch + 1} (--stop-after)")
+            if run_id:
+                tracking.end_run(run_id, "KILLED", args.tracking_uri)
             return 0
 
+    if run_id:
+        records = [json.loads(x) for x in log_path.read_text().splitlines()]
+        tracking.log_metrics(run_id, {"train_seconds_total": sum(r["train_seconds"] for r in records),
+                                      "best_val_f1_at_0.5": best_f1}, uri=args.tracking_uri)
+        tracking.log_json_artifact(run_id, args.out / "config.json", args.tracking_uri)
+        tracking.end_run(run_id, uri=args.tracking_uri)
     print(f"best val F1 {best_f1:.4f}; checkpoint {args.out / 'best.pt'}")
     return 0
 

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from torch.utils.data import DataLoader
 
+from . import tracking
 from .data import LevirCD
 from .engine import evaluate, load_checkpoint, pick_device
 from .models import count_parameters
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="default: the validation-selected value in threshold.json next to the checkpoint")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--out", type=Path, default=None, help="JSON output (default: next to the checkpoint)")
+    ap.add_argument("--tracking-uri", default=None)
+    ap.add_argument("--no-mlflow", action="store_true")
     args = ap.parse_args(argv)
 
     if args.threshold is None:
@@ -66,6 +69,14 @@ def main(argv: list[str] | None = None) -> int:
     }
     out = args.out or args.checkpoint.with_name(f"eval_{args.split}.json")
     out.write_text(json.dumps(result, indent=2))
+    run_id = None if args.no_mlflow else tracking.run_id_for(args.checkpoint.parent)
+    if run_id:
+        if args.split == "test":
+            metrics = tracking.test_metrics(result)
+        else:
+            metrics = {f"eval_{args.split}_{k}": result[k] for k in ("f1", "iou", "precision", "recall")}
+        tracking.log_metrics(run_id, {**metrics, "eval_threshold": args.threshold}, uri=args.tracking_uri)
+        tracking.log_json_artifact(run_id, out, args.tracking_uri)
     print(json.dumps(result, indent=2))
     return 0
 

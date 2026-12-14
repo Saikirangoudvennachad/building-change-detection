@@ -15,6 +15,7 @@ from pathlib import Path
 
 from torch.utils.data import DataLoader
 
+from . import tracking
 from .data import LevirCD
 from .engine import load_checkpoint, metrics_from_histograms, pick_device, probability_histograms
 
@@ -32,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--tracking-uri", default=None)
+    ap.add_argument("--no-mlflow", action="store_true")
     args = ap.parse_args(argv)
 
     device = pick_device(args.device)
@@ -54,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     }
     out = args.checkpoint.with_name("threshold.json")
     out.write_text(json.dumps(result, indent=2))
+    run_id = None if args.no_mlflow else tracking.run_id_for(args.checkpoint.parent)
+    if run_id:
+        tracking.log_metrics(run_id, tracking.threshold_metrics(result), uri=args.tracking_uri)
+        tracking.log_json_artifact(run_id, out, args.tracking_uri)
     print(f"selected threshold {best['threshold']:.2f}: val F1 {best['f1']:.4f} "
           f"(at 0.50: {at_half['f1']:.4f}); wrote {out}")
     return 0

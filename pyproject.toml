@@ -4,12 +4,10 @@ version = "0.1.0"
 description = "Building change detection on bitemporal satellite images (LEVIR-CD): masks and GeoJSON polygons"
 requires-python = ">=3.12"
 dependencies = [
+    "mlflow>=3.18.1",
     "numpy>=2.5.0",
     "pillow>=12.2.0",
-    "pyyaml>=6.0.3",
     "torch>=2.15.0",
-    "torchvision>=0.29.2",
-    "tqdm>=4.70.1",
 ]
 
 [dependency-groups]
@@ -30,3 +28,12 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
+
+# Linux (CI) installs the CPU-only torch wheel instead of the multi-GB CUDA build; macOS uses PyPI.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
