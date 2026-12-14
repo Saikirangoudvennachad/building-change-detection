@@ -5,6 +5,9 @@ Takes the first N training-split tiles (no augmentation) that contain change,
 trains on them repeatedly, and reports loss and F1 on those same tiles.
 
     uv run python scripts/overfit_check.py --batches 2 --steps 300
+
+--separate-dates re-creates the BatchNorm bug this check found (before and after
+images run through the encoder in two calls) and writes runs/overfit_check_bug.json.
 """
 
 from __future__ import annotations
@@ -33,8 +36,12 @@ def main() -> int:
     ap.add_argument("--steps", type=int, default=300)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--out", type=Path, default=Path("runs/overfit_check.json"))
+    ap.add_argument("--separate-dates", action="store_true",
+                    help="reproduce the BatchNorm bug: encode the two dates in separate calls")
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
+    if args.out is None:
+        args.out = Path("runs/overfit_check_bug.json" if args.separate_dates else "runs/overfit_check.json")
 
     seed_everything(args.seed)
     device = pick_device()
@@ -52,7 +59,8 @@ def main() -> int:
     m = torch.stack([s["mask"] for s in picked]).to(device)
     batches = [slice(i * args.batch_size, (i + 1) * args.batch_size) for i in range(args.batches)]
 
-    model = build_model(args.model).to(device)
+    kw = {"separate_dates": True} if args.separate_dates else {}
+    model = build_model(args.model, **kw).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
     loss_fn = BCEDiceLoss()
     t0, history = time.time(), []
@@ -74,7 +82,7 @@ def main() -> int:
         for sl in batches:
             prob = torch.sigmoid(model(a[sl], b[sl])).cpu()
             metrics.update(binarize(prob, 0.5), m[sl].cpu() > 0.5)
-    result = {"tiles": len(picked), "split": args.split, "steps": args.steps, "seconds": round(time.time() - t0, 1),
+    result = {"separate_dates": args.separate_dates, "tiles": len(picked), "split": args.split, "steps": args.steps, "seconds": round(time.time() - t0, 1),
               "changed_pixel_fraction": round(m.mean().item(), 4), "history": history,
               "final_loss": history[-1]["loss"], "train_tiles_metrics": metrics.as_dict()}
     args.out.parent.mkdir(parents=True, exist_ok=True)

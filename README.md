@@ -34,8 +34,9 @@ steps: the loss fell to 0.019, and F1 on those same tiles, scored in eval mode, 
 
 This check found a real bug. The first version ran the shared encoder on the before and after images in two
 separate calls, so BatchNorm normalized each date with its own batch statistics in training but with shared
-running statistics in eval. The loss still reached ~0.01, yet eval-mode F1 on the same tiles was only 0.58. Running
-both dates through the encoder as one batch fixed it.
+running statistics in eval. The loss still reached ~0.01 (0.012 at step 1,000), yet eval-mode F1 on the same tiles
+was only 0.580 (IoU 0.408). Running both dates through the encoder as one batch fixed it. The bug can be re-created
+with `--separate-dates` (result in `runs/overfit_check_bug.json`).
 
 ## Reproduce
 
@@ -46,6 +47,7 @@ uv sync
 uv run python scripts/download_levircd.py --accept-terms     # ~2.5 GB into data/, MD5-checked
 uv run pytest -q                                              # 22 tests
 uv run python scripts/overfit_check.py --batches 2 --batch-size 8 --steps 1000
+uv run python scripts/overfit_check.py --batches 2 --batch-size 8 --steps 1000 --separate-dates  # re-creates the bug
 
 caffeinate -i uv run python -m bcd.train --model siamese_unet --epochs 40 --batch-size 16 --lr 1e-3 \
     --seed 42 --workers 6 --out runs/siamese_unet --resume    # resumable: rerun the same command after a stop

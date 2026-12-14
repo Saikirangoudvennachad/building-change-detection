@@ -45,8 +45,12 @@ class Encoder(nn.Module):
 
 
 class SiameseUNet(nn.Module):
-    def __init__(self, in_ch: int = 3, widths: tuple[int, ...] = (16, 32, 64, 128, 256)):
+    def __init__(self, in_ch: int = 3, widths: tuple[int, ...] = (16, 32, 64, 128, 256),
+                 separate_dates: bool = False):
         super().__init__()
+        # separate_dates=True re-creates the original bug (two encoder calls) so the
+        # overfit check can reproduce it; never use it for real training.
+        self.separate_dates = separate_dates
         self.encoder = Encoder(in_ch, widths)
         self.up = nn.ModuleList()
         self.dec = nn.ModuleList()
@@ -60,9 +64,12 @@ class SiameseUNet(nn.Module):
         # statistics in training, matching what the shared running stats do in eval.
         # (Separate calls gave per-date batch stats in training only; the overfit check
         # exposed this as near-zero train loss but F1 0.58 in eval mode on the same tiles.)
-        feats = self.encoder(torch.cat([a, b], dim=0))
-        n = a.shape[0]
-        diffs = [torch.abs(f[:n] - f[n:]) for f in feats]
+        if self.separate_dates:
+            diffs = [torch.abs(fa - fb) for fa, fb in zip(self.encoder(a), self.encoder(b))]
+        else:
+            feats = self.encoder(torch.cat([a, b], dim=0))
+            n = a.shape[0]
+            diffs = [torch.abs(f[:n] - f[n:]) for f in feats]
         x = diffs[-1]
         for up, dec, skip in zip(self.up, self.dec, diffs[-2::-1]):
             x = dec(torch.cat([up(x), skip], dim=1))
