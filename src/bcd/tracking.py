@@ -54,7 +54,8 @@ def _setup(uri: str) -> str:
     return exp.experiment_id
 
 
-def start_run(run_dir: Path, config: dict, uri: str | None = None, resume: bool = False) -> str:
+def start_run(run_dir: Path, config: dict, uri: str | None = None, resume: bool = False,
+              tags: dict[str, str] | None = None) -> str:
     """Create the MLflow run for run_dir (or reopen it when resuming) and log params; returns the run id."""
     exp_id = _setup(tracking_uri(uri))
     id_file = run_dir / RUN_ID_FILE
@@ -65,6 +66,7 @@ def start_run(run_dir: Path, config: dict, uri: str | None = None, resume: bool 
         return run_id
     run = client.create_run(exp_id, run_name=run_dir.name, tags={
         "model": str(config.get("model")), "run_dir": str(run_dir), "git_commit": str(config.get("git_commit")),
+        **(tags or {}),
     })
     params = {k: v for k, v in config.items() if k != "command"}
     client.log_batch(run.info.run_id, params=[mlflow.entities.Param(k, str(v)[:6000]) for k, v in params.items()])

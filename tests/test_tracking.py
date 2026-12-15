@@ -68,3 +68,39 @@ def test_import_existing_run(fake_levir: Path, tmp_path: Path):
     assert len(MlflowClient().get_metric_history(run_id, "val_f1")) == 2
     with pytest.raises(SystemExit):
         tracking.import_run(out)  # a second import would duplicate the run
+
+
+@pytest.fixture
+def restore_signals():
+    import signal
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    yield
+    for s, h in saved.items():
+        signal.signal(s, h)
+
+
+def test_sigterm_closes_run_as_killed(fake_levir: Path, tmp_path: Path, monkeypatch, restore_signals):
+    import os
+    import signal
+
+    def killed_mid_training(*_a, **_k):
+        os.kill(os.getpid(), signal.SIGTERM)  # what TaskStop / kill sends
+        raise AssertionError("signal handler should have raised")
+
+    monkeypatch.setattr(train_cli, "_train_loop", killed_mid_training)
+    out = tmp_path / "run"
+    with pytest.raises(train_cli.Stopped):
+        train_cli.main(["--data", str(fake_levir), "--workers", "0", "--device", "cpu", "--epochs", "1",
+                        "--out", str(out)])
+    assert MlflowClient().get_run((out / "mlflow_run_id").read_text()).info.status == "KILLED"
+
+
+def test_probe_tag_and_planned_stop(fake_levir: Path, tmp_path: Path, restore_signals):
+    out = tmp_path / "probe"
+    assert train_cli.main(["--data", str(fake_levir), "--workers", "0", "--device", "cpu", "--epochs", "3",
+                           "--batch-size", "4", "--stop-after", "1", "--tag", "probe", "--tag", "lr=2e-4",
+                           "--out", str(out)]) == 0
+    run = MlflowClient().get_run((out / "mlflow_run_id").read_text())
+    assert run.info.status == "FINISHED"
+    assert run.data.tags["probe"] == "true" and run.data.tags["lr"] == "2e-4"
+    assert run.data.tags["stopped_after_epoch"] == "1"

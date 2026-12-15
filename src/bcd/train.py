@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import signal
 import subprocess
 import sys
 import time
@@ -50,12 +51,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--stop-after", type=int, default=0, help="debug: stop after this epoch (simulates an interruption)")
     ap.add_argument("--tracking-uri", default=None, help=f"MLflow store (default {tracking.DEFAULT_URI})")
     ap.add_argument("--no-mlflow", action="store_true", help="do not log to MLflow")
+    ap.add_argument("--tag", action="append", default=[], metavar="NAME[=VALUE]",
+                    help="extra MLflow tag for a new run, e.g. --tag probe (repeatable)")
     ap.add_argument("--limit-images", type=int, default=0, help="debug: use only the first N train/val images")
     return ap.parse_args(argv)
 
 
+class Stopped(KeyboardInterrupt):
+    """Raised from a SIGTERM/SIGHUP handler so the MLflow run is closed as KILLED, like Ctrl-C."""
+
+
+def _raise_stopped(signum, _frame):
+    raise Stopped(f"stopped by signal {signal.Signals(signum).name}")
+
+
+def parse_tags(raw: list[str]) -> dict[str, str]:
+    return dict(t.split("=", 1) if "=" in t else (t, "true") for t in raw)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _raise_stopped)
     seed_everything(args.seed)
     device = pick_device(args.device)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -94,7 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     (args.out / "config.json").write_text(json.dumps(config, indent=2))
     print(json.dumps(config, indent=2))
 
-    run_id = None if args.no_mlflow else tracking.start_run(args.out, config, args.tracking_uri, resume=args.resume)
+    run_id = None if args.no_mlflow else tracking.start_run(args.out, config, args.tracking_uri, resume=args.resume,
+                                                       tags=parse_tags(args.tag))
     try:
         return _train_loop(args, config, model, model_kwargs, criterion, optimizer, scheduler,
                            train_ds, train_set, val_loader, device, run_id)
@@ -164,7 +182,9 @@ def _train_loop(args, config, model, model_kwargs, criterion, optimizer, schedul
         if args.stop_after and epoch + 1 >= args.stop_after:
             print(f"stopping after epoch {epoch + 1} (--stop-after)")
             if run_id:
-                tracking.end_run(run_id, "KILLED", args.tracking_uri)
+                # a planned stop (probe or test), not a crash: close the run cleanly and say where it stopped
+                tracking.set_tags(run_id, {"stopped_after_epoch": str(epoch + 1)}, args.tracking_uri)
+                tracking.end_run(run_id, "FINISHED", args.tracking_uri)
             return 0
 
     if run_id:
