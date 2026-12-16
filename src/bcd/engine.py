@@ -122,3 +122,14 @@ def load_checkpoint(path: str | Path, device: torch.device) -> tuple[nn.Module, 
     model = build_model(ckpt["model"], **ckpt.get("model_kwargs", {}))
     model.load_state_dict(ckpt["state_dict"])
     return model.to(device).eval(), ckpt
+
+
+def param_groups(model: nn.Module, weight_decay: float, no_decay_1d: bool = False) -> list[dict]:
+    """Optimizer parameter groups. With no_decay_1d, 1-D tensors (norm weights, biases) get no weight decay,
+    the usual split for transformers; otherwise every tensor is decayed (what Phase 1 used)."""
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not no_decay_1d:
+        return [{"params": params, "weight_decay": weight_decay}]
+    decay = [p for p in params if p.ndim > 1]
+    rest = [p for p in params if p.ndim <= 1]
+    return [{"params": decay, "weight_decay": weight_decay}, {"params": rest, "weight_decay": 0.0}]
