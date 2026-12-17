@@ -1,5 +1,7 @@
 """Load ImageNet-1k pretrained MiT-b0 encoder weights into bcd's SegFormerCD encoder.
 
+Used by `bcd.train --pretrained-encoder PATH` and scripts/scale_ladder.py.
+
 Source: https://huggingface.co/nvidia/mit-b0 at commit 80983a413c30d36a39c20203974ae7807835e2b4,
 file pytorch_model.bin (14,380,029 bytes, sha256 4af8348c2a802bf76115d34797ff5ce1d9f110bb8593c22d9b66d8bd7fa227fc).
 License: NVIDIA Source Code License for SegFormer (https://github.com/NVlabs/SegFormer/blob/master/LICENSE):
@@ -64,8 +66,12 @@ def convert(hf: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
 
 def load_into(encoder: nn.Module, path: Path = DEFAULT_PATH) -> None:
     """Strictly load the pretrained weights into a MixTransformer (every tensor must match)."""
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = sha256_of(path)
     if digest != SHA256:
         raise ValueError(f"{path}: sha256 {digest} does not match the pinned file")
     hf = torch.load(path, map_location="cpu", weights_only=True)
     encoder.load_state_dict(convert(hf), strict=True)
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()

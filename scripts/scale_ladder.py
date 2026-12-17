@@ -11,7 +11,7 @@ The rungs are nested: the 16 crops are the first 16 of the 128, which are the fi
 
     uv run python scripts/scale_ladder.py --crops 1024 --out runs/scale_ladder/scratch_1024.json
 
---pretrained-encoder loads ImageNet-pretrained MiT-b0 weights (see scripts/mit_b0_weights.py).
+--pretrained-encoder loads ImageNet-pretrained MiT-b0 weights (see bcd.pretrained).
 Val only: never reads the test split.
 """
 
@@ -30,6 +30,7 @@ from bcd.data import LevirCD, normalize
 from bcd.engine import BCEDiceLoss, pick_device, seed_everything
 from bcd.metrics import ChangeMetrics
 from bcd.models import build_model
+from bcd.pretrained import load_into
 
 MAX_CROPS = 1024
 VAL_CROPS = 256
@@ -133,9 +134,6 @@ def main(argv: list[str] | None = None) -> int:
     seed_everything(args.seed)
     model = build_model(args.model).to(device)
     if args.pretrained_encoder:
-        sys.path.insert(0, str(Path(__file__).parent))
-        from mit_b0_weights import load_into
-
         model.encoder.to("cpu")
         load_into(model.encoder, args.pretrained_encoder)
         model.to(device)

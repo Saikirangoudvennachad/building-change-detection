@@ -20,7 +20,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader, Subset
 
-from . import tracking
+from . import pretrained, tracking
 from .data import LevirCD
 from .engine import BCEDiceLoss, evaluate, pick_device, rng_state, save_checkpoint, seed_everything, set_rng_state
 from .models import build_model, count_parameters
@@ -49,6 +49,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--resume", action="store_true", help="continue from <out>/last.pt if it exists")
     ap.add_argument("--stop-after", type=int, default=0, help="debug: stop after this epoch (simulates an interruption)")
+    ap.add_argument("--pretrained-encoder", type=Path, default=None,
+                    help="initialise the segformer_b0 encoder from the pinned ImageNet MiT-b0 file (sha256-checked; "
+                         "see bcd.pretrained). Ignored on --resume once last.pt exists.")
     ap.add_argument("--tracking-uri", default=None, help=f"MLflow store (default {tracking.DEFAULT_URI})")
     ap.add_argument("--no-mlflow", action="store_true", help="do not log to MLflow")
     ap.add_argument("--tag", action="append", default=[], metavar="NAME[=VALUE]",
@@ -88,7 +91,14 @@ def main(argv: list[str] | None = None) -> int:
     val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, **loader_kw)
 
     model_kwargs: dict = {}
-    model = build_model(args.model, **model_kwargs).to(device)
+    model = build_model(args.model, **model_kwargs)
+    pretrained_sha = None
+    if args.pretrained_encoder:
+        if args.model != "segformer_b0":
+            raise SystemExit("--pretrained-encoder only applies to segformer_b0")
+        pretrained.load_into(model.encoder, args.pretrained_encoder)  # checks sha256 first
+        pretrained_sha = pretrained.SHA256
+    model = model.to(device)
     n_params = count_parameters(model)
     criterion = BCEDiceLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
@@ -101,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         **{k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "device": str(device),
         "params": n_params,
+        "pretrained_encoder_sha256": pretrained_sha,
         "train_samples_per_epoch": len(train_set),
         "val_tiles": len(val_set),
         "git_commit": git_commit(),
