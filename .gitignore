@@ -6,6 +6,11 @@ mlruns/
 *.pth
 *.ckpt
 *.onnx
+*.bin
+*.safetensors
+*.ort
+exports/
+third_party/
 
 # Python
 __pycache__/
