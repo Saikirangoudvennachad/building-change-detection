@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="default: the validation-selected value in threshold.json next to the checkpoint")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--out", type=Path, default=None, help="JSON output (default: next to the checkpoint)")
+    ap.add_argument("--per-image", action="store_true",
+                    help="also save tp/fp/fn/tn per image (for the paired bootstrap in scripts/paired_bootstrap.py)")
     ap.add_argument("--tracking-uri", default=None)
     ap.add_argument("--no-mlflow", action="store_true")
     args = ap.parse_args(argv)
@@ -52,7 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.workers)
 
     t0 = time.time()
-    metrics = evaluate(model, loader, device, args.threshold)
+    per_image = [] if args.per_image else None
+    metrics = evaluate(model, loader, device, args.threshold, per_image=per_image,
+                       tiles_per_image=ds.tiles_per_image)
     result = {
         "checkpoint": str(args.checkpoint),
         "model": ckpt["model"],
@@ -67,6 +71,9 @@ def main(argv: list[str] | None = None) -> int:
         "seconds": round(time.time() - t0, 1),
         **metrics.as_dict(),
     }
+    if per_image is not None:
+        result["per_image"] = [{"name": n, "tp": m.tp, "fp": m.fp, "fn": m.fn, "tn": m.tn}
+                               for n, m in zip(ds.names, per_image, strict=True)]
     out = args.out or args.checkpoint.with_name(f"eval_{args.split}.json")
     out.write_text(json.dumps(result, indent=2))
     run_id = None if args.no_mlflow else tracking.run_id_for(args.checkpoint.parent)
@@ -77,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             metrics = {f"eval_{args.split}_{k}": result[k] for k in ("f1", "iou", "precision", "recall")}
         tracking.log_metrics(run_id, {**metrics, "eval_threshold": args.threshold}, uri=args.tracking_uri)
         tracking.log_json_artifact(run_id, out, args.tracking_uri)
-    print(json.dumps(result, indent=2))
+    print(json.dumps({k: v for k, v in result.items() if k != "per_image"}, indent=2))
     return 0
 
 

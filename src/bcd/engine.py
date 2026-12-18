@@ -61,12 +61,24 @@ def binarize(prob: torch.Tensor, threshold: float) -> torch.Tensor:
 
 
 @torch.no_grad()
-def evaluate(model: nn.Module, loader: DataLoader, device: torch.device, threshold: float = 0.5) -> ChangeMetrics:
+def evaluate(model: nn.Module, loader: DataLoader, device: torch.device, threshold: float = 0.5,
+             per_image: list[ChangeMetrics] | None = None, tiles_per_image: int = 0) -> ChangeMetrics:
+    """Pooled metrics over the loader. If per_image is given (a list to fill), the loader must be unshuffled
+    over a tiled split; tile i belongs to image i // tiles_per_image, and per-image counts are appended."""
     model.eval()
     metrics = ChangeMetrics()
+    seen = 0
     for batch in loader:
         prob = torch.sigmoid(model(batch["a"].to(device), batch["b"].to(device))).cpu()
-        metrics.update(binarize(prob, threshold), batch["mask"] > 0.5)
+        pred, target = binarize(prob, threshold), batch["mask"] > 0.5
+        metrics.update(pred, target)
+        if per_image is not None:
+            for j in range(pred.shape[0]):
+                img = (seen + j) // tiles_per_image
+                while len(per_image) <= img:
+                    per_image.append(ChangeMetrics())
+                per_image[img].update(pred[j], target[j])
+            seen += pred.shape[0]
     return metrics
 
 

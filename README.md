@@ -52,7 +52,10 @@ validation only).
 **This is not a like-for-like comparison.** The two models differ in **pretraining** (the U-Net is trained from
 scratch; the SegFormer encoder starts from ImageNet-1k weights) and in **size** (1.94M vs 3.71M parameters).
 Neither model's learning rate was tuned for best accuracy (see below). On this setup the smaller, from-scratch
-U-Net scores 0.009 test F1 higher.
+U-Net scores 0.009 test F1 higher. A paired bootstrap over the 128 test images (10,000 resamples, seed 42, pooled F1
+per resample) gives a mean difference (U-Net minus SegFormer) of 0.0086, 95% interval [0.0036, 0.0133]; 0.14% of
+resamples favour SegFormer. The interval covers variation across test images only: each model was trained once,
+with one seed, so training-run variation is not included.
 
 Train time is the sum of per-epoch training time (validation excluded) on an Apple M4.
 
@@ -125,7 +128,7 @@ refuses by default. Browse with `uv run mlflow ui --backend-store-uri sqlite:///
 ### CI
 
 `.github/workflows/ci.yml` runs `uv sync --locked`, `ruff check` and `pytest` on Ubuntu (CPU-only torch). The
-46 tests use small synthetic images and a synthetic encoder checkpoint, so CI needs neither the dataset nor any
+48 tests use small synthetic images and a synthetic encoder checkpoint, so CI needs neither the dataset nor any
 weights. They include SegFormer output shape, the BatchNorm / shared-encoder train-vs-eval check, exact resume,
 MLflow logging, and pretrained-weight loading with the sha256 check.
 
@@ -136,7 +139,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.12. Runs on Apple-silicon
 ```bash
 uv sync
 uv run python scripts/download_levircd.py --accept-terms     # ~2.5 GB into data/, MD5-checked
-uv run pytest -q                                              # 46 tests
+uv run pytest -q                                              # 48 tests
 uv run python scripts/overfit_check.py --batches 2 --batch-size 8 --steps 1000
 uv run python scripts/overfit_check.py --batches 2 --batch-size 8 --steps 1000 --separate-dates  # re-creates the bug
 
@@ -160,6 +163,14 @@ caffeinate -i uv run python -m bcd.train --model segformer_b0 \
 uv run python -m bcd.select_threshold --checkpoint runs/segformer_b0/best.pt
 uv run python -m bcd.evaluate --checkpoint runs/segformer_b0/best.pt
 uv run python scripts/results_table.py runs/siamese_unet runs/segformer_b0     # the Phase 2 table
+
+# paired bootstrap of the test F1 difference (per-image counts at the val-selected thresholds 0.45 / 0.42)
+uv run python -m bcd.evaluate --checkpoint runs/siamese_unet/best.pt --per-image --no-mlflow \
+    --out runs/siamese_unet/eval_test_per_image.json
+uv run python -m bcd.evaluate --checkpoint runs/segformer_b0/best.pt --per-image --no-mlflow \
+    --out runs/segformer_b0/eval_test_per_image.json
+uv run python scripts/paired_bootstrap.py runs/siamese_unet/eval_test_per_image.json \
+    runs/segformer_b0/eval_test_per_image.json --out runs/bootstrap_unet_vs_segformer.json
 
 # learning-rate probes (3 epochs of the 40-epoch schedule) and the collapse check
 uv run python -m bcd.train --model segformer_b0 --pretrained-encoder data/pretrained/mit-b0/pytorch_model.bin \
