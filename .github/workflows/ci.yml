@@ -26,5 +26,12 @@ jobs:
       - name: Lint
         run: uv run ruff check .
 
-      - name: Tests (synthetic fixtures; no dataset, no weights)
+      - name: Build the C++ program (ONNX Runtime 1.32.0 linux-x64, sha256-checked by CMake)
+        run: |
+          uv run cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release
+          uv run cmake --build cpp/build -j
+
+      - name: Tests (synthetic fixtures; no dataset, no weights; includes the C++ smoke test)
+        env:
+          BCD_REQUIRE_CPP: "1"
         run: uv run pytest -q
