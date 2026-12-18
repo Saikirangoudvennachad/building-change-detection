@@ -17,7 +17,8 @@ from torch.utils.data import DataLoader
 
 from . import tracking
 from .data import LevirCD
-from .engine import load_checkpoint, metrics_from_histograms, pick_device, probability_histograms
+from .engine import metrics_from_histograms, pick_device, probability_histograms
+from .onnx_export import load_model
 
 
 def sweep(pos, neg, lo: float = 0.05, hi: float = 0.95, step: float = 0.01) -> list[dict]:
@@ -28,7 +29,7 @@ def sweep(pos, neg, lo: float = 0.05, hi: float = 0.95, step: float = 0.01) -> l
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Select decision threshold on the validation split")
-    ap.add_argument("--checkpoint", type=Path, required=True)
+    ap.add_argument("--checkpoint", type=Path, required=True, help="best.pt, or an exported model.onnx")
     ap.add_argument("--data", type=Path, default=Path("data/LEVIR-CD"))
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--workers", type=int, default=6)
@@ -38,8 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     device = pick_device(args.device)
-    model, ckpt = load_checkpoint(args.checkpoint, device)
-    ds = LevirCD(args.data, "val", train=False, crop=ckpt.get("config", {}).get("crop", 256))
+    model, info = load_model(args.checkpoint, device)
+    ds = LevirCD(args.data, "val", train=False, crop=info["crop"])
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.workers)
     pos, neg = probability_histograms(model, loader, device)
 

@@ -19,13 +19,13 @@ from torch.utils.data import DataLoader
 
 from . import tracking
 from .data import LevirCD
-from .engine import evaluate, load_checkpoint, pick_device
-from .models import count_parameters
+from .engine import evaluate, pick_device
+from .onnx_export import load_model
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Evaluate on LEVIR-CD")
-    ap.add_argument("--checkpoint", type=Path, required=True)
+    ap.add_argument("--checkpoint", type=Path, required=True, help="best.pt, or an exported model.onnx")
     ap.add_argument("--data", type=Path, default=Path("data/LEVIR-CD"))
     ap.add_argument("--split", default="test", choices=["train", "val", "test"])
     ap.add_argument("--batch-size", type=int, default=16)
@@ -49,8 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         threshold_source = "command line"
     device = pick_device(args.device)
-    model, ckpt = load_checkpoint(args.checkpoint, device)
-    ds = LevirCD(args.data, args.split, train=False, crop=ckpt.get("config", {}).get("crop", 256))
+    model, info = load_model(args.checkpoint, device)
+    ds = LevirCD(args.data, args.split, train=False, crop=info["crop"])
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=args.workers)
 
     t0 = time.time()
@@ -59,9 +59,10 @@ def main(argv: list[str] | None = None) -> int:
                        tiles_per_image=ds.tiles_per_image)
     result = {
         "checkpoint": str(args.checkpoint),
-        "model": ckpt["model"],
-        "params": count_parameters(model),
-        "checkpoint_epoch": ckpt.get("epoch"),
+        "model": info["model"],
+        "params": info["params"],
+        "checkpoint_epoch": info["epoch"],
+        "backend": info["backend"],
         "split": args.split,
         "images": len(ds.names),
         "tiles": len(ds),
