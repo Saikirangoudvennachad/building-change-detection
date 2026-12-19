@@ -1,0 +1,7 @@
+# Build context: only what the image needs. Never data, weights, exports or logs.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+src/**/__pycache__

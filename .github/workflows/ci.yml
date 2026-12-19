@@ -35,3 +35,12 @@ jobs:
         env:
           BCD_REQUIRE_CPP: "1"
         run: uv run pytest -q
+
+      - name: Build the service image (no model inside; never pushed)
+        run: docker build -t bcd-service:ci .
+
+      - name: Container smoke test (random-weight model mounted at run time)
+        run: uv run python scripts/container_smoke.py --image bcd-service:ci
+
+      - name: Image size
+        run: docker image ls bcd-service:ci
