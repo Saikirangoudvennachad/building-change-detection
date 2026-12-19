@@ -1,0 +1,11 @@
+# NodePort 30080, mapped to 127.0.0.1:30080 on the host by the kind config (scripts/k8s_up.sh).
+apiVersion: v1
+kind: Service
+metadata:
+  name: bcd-service
+  namespace: bcd
+spec:
+  type: NodePort
+  selector: {app: bcd-service}
+  ports:
+    - {name: http, port: 80, targetPort: http, nodePort: 30080}

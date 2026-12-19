@@ -6,6 +6,7 @@ Settings (environment variables):
   BCD_MODEL            path to model.onnx (default /models/model.onnx)
   BCD_THRESHOLD_JSON   threshold file (default: threshold.json next to the model); its top-level "threshold"
   BCD_THREADS          onnxruntime intra-op threads (default 0 = onnxruntime's choice)
+  BCD_MAX_CONCURRENT   inferences run at the same time in this process (default 1; others wait in line)
   BCD_MAX_SIDE         largest accepted image side in pixels (default 2048)
   BCD_MAX_BYTES        largest accepted upload per image in bytes (default 20 MiB)
   BCD_LOG_DIR          folder for the confidence log, one JSON line per request (default logs)
@@ -58,6 +59,7 @@ class Settings:
     model: Path = field(default_factory=lambda: Path(_env("BCD_MODEL", "/models/model.onnx")))
     threshold_json: Path | None = field(default_factory=lambda: _env("BCD_THRESHOLD_JSON", None, Path))
     threads: int = field(default_factory=lambda: _env("BCD_THREADS", 0, int))
+    max_concurrent: int = field(default_factory=lambda: _env("BCD_MAX_CONCURRENT", 1, int))
     max_side: int = field(default_factory=lambda: _env("BCD_MAX_SIDE", 2048, int))
     max_bytes: int = field(default_factory=lambda: _env("BCD_MAX_BYTES", 20 * 2**20, int))
     log_dir: Path = field(default_factory=lambda: Path(_env("BCD_LOG_DIR", "logs")))
@@ -138,6 +140,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     state = {"predictor": None, "ready": False, "error": None}
     metrics = Metrics()
     clog = ConfidenceLog(s.log_dir)
+    # Bounded inference concurrency: onnxruntime already uses BCD_THREADS cores per run, so running more
+    # requests at once only adds memory and CPU contention; extra requests wait here.
+    slots = threading.BoundedSemaphore(max(1, s.max_concurrent))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -196,12 +201,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if h % TILE or w % TILE:
             raise ApiError(422, "size_not_multiple", f"image is {w}x{h}; both sides must be multiples of {TILE}")
         try:
-            pred = p.predict(a, b)
-            polys, stats = mask_to_polygons(pred.mask, s.cleanup)
+            with slots:
+                pred = p.predict(a, b)
+                polys, stats = mask_to_polygons(pred.mask, s.cleanup)
+                inside = rasterize(polys, pred.mask.shape)
         except Exception as e:
             log.exception("inference failed")
             raise ApiError(500, "inference_failed", type(e).__name__) from None
-        inside = rasterize(polys, pred.mask.shape)
         mean_in = float(pred.prob[inside].mean()) if inside.any() else None
         near = float((np.abs(pred.prob - p.threshold) <= NEAR_THRESHOLD).mean())
         latency = time.perf_counter() - t0

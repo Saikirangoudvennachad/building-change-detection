@@ -26,6 +26,7 @@ COPY --from=build /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    MALLOC_ARENA_MAX=2 \
     BCD_MODEL=/models/model.onnx \
     BCD_LOG_DIR=/var/log/bcd
 USER app

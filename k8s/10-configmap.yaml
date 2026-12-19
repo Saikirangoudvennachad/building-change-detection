@@ -1,0 +1,18 @@
+# Service settings (see src/bcd/service.py). The threshold is not here: the service reads it from the
+# model's threshold.json, next to the mounted model.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bcd-config
+  namespace: bcd
+data:
+  BCD_MODEL: /models/model.onnx
+  BCD_THREADS: "2"          # = the pod's CPU limit; more threads than CPUs only adds throttling
+  BCD_MAX_CONCURRENT: "1"   # one inference at a time per pod (2 threads); other requests queue
+  BCD_MAX_SIDE: "2048"
+  BCD_MAX_BYTES: "20971520"
+  BCD_CLOSE_PX: "0"         # polygon cleanup, selected on val
+  BCD_MIN_AREA_PX: "256"
+  BCD_MAX_HOLE_PX: "32"
+  BCD_SIMPLIFY_PX: "1.5"
+  BCD_PIXEL_SIZE_M: "0.5"

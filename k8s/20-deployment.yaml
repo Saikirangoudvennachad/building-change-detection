@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bcd-service
+  namespace: bcd
+  labels: {app: bcd-service}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: bcd-service}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0       # never fewer ready pods than replicas during a rollout
+  template:
+    metadata:
+      labels: {app: bcd-service}
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: service
+          image: bcd-service:local      # built locally and loaded with `kind load`; never pulled
+          imagePullPolicy: Never
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - configMapRef: {name: bcd-config}
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: BCD_LOG_DIR
+              value: /var/log/bcd/$(POD_NAME)   # one confidence-log folder per pod
+          resources:
+            requests: {cpu: 500m, memory: 768Mi}   # fits 2 replicas + 1 surge pod on the 4-CPU node
+            limits: {cpu: "2", memory: 1536Mi}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              # keep serving while the endpoint is removed from the Service, then let uvicorn drain
+              exec: {command: ["sleep", "8"]}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: model, mountPath: /models, readOnly: true}
+            - {name: logs, mountPath: /var/log/bcd}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: model     # host folder -> kind node (extraMounts) -> pod; the model is never in the image
+          hostPath: {path: /models/bcd, type: Directory}
+        - name: logs
+          hostPath: {path: /var/log/bcd, type: DirectoryOrCreate}
+        - name: tmp
+          emptyDir: {}

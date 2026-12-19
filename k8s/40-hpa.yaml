@@ -1,0 +1,15 @@
+# Needs metrics-server (installed by scripts/k8s_up.sh). The kind node has 4 CPUs, so at most 3 replicas.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: bcd-service
+  namespace: bcd
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: bcd-service}
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}
