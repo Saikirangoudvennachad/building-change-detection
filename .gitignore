@@ -28,3 +28,9 @@ __pycache__/
 
 # C++ build output
 cpp/build/
+
+# Service logs (may describe requests) and local tooling
+logs/
+tools/
+*.tar
+*.jsonl

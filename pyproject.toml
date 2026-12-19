@@ -9,15 +9,29 @@ dependencies = [
     "onnx>=1.24.0",
     "onnxruntime>=1.32.0",
     "onnxscript>=0.7.2",
+    "opencv-python-headless>=5.1.0.95",
     "pillow>=12.2.0",
+    "shapely>=2.2.0",
     "torch>=2.15.0",
 ]
 
 [dependency-groups]
 dev = [
     "cmake==4.5.1",
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
+]
+serve = [
+    "fastapi>=0.168.0",
+    "numpy>=2.5.0",
+    "onnxruntime>=1.32.0",
+    "opencv-python-headless>=5.1.0.95",
+    "pillow>=12.2.0",
+    "prometheus-client>=0.27.0",
+    "python-multipart>=0.0.34",
+    "shapely>=2.2.0",
+    "uvicorn>=0.57.0",
 ]
 
 [build-system]
@@ -32,6 +46,9 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
+
+[tool.uv]
+default-groups = ["dev", "serve"]
 
 # Linux (CI) installs the CPU-only torch wheel instead of the multi-GB CUDA build; macOS uses PyPI.
 [tool.uv.sources]
