@@ -82,7 +82,7 @@ def main() -> None:
                        files={"before": ("a.png", png(a), "image/png"), "after": ("b.png", png(b), "image/png")})
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["image"] == {"width": 512, "height": 512}
+        assert body["image"] == {"width": 512, "height": 512, "format": "image"}
         assert body["geojson"]["type"] == "FeatureCollection" and "mask_png_base64" in body
         bad = httpx.post(f"{url}/predict", timeout=30,
                          files={"before": ("a.png", png(a[:300]), "image/png"),

@@ -44,7 +44,8 @@ def from_tiles(t: np.ndarray, h: int, w: int) -> np.ndarray:
 
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
-    return (1.0 / (1.0 + np.exp(-x.astype(np.float32)))).astype(np.float32)
+    # clipped to +-80 so exp cannot overflow; changes p by < 2e-35, so the binned mask is unchanged
+    return (1.0 / (1.0 + np.exp(-np.clip(x.astype(np.float32), -80.0, 80.0)))).astype(np.float32)
 
 
 def binarize(prob: np.ndarray, threshold: float) -> np.ndarray:
