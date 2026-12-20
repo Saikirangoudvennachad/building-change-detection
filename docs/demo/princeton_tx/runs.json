@@ -1,0 +1,40 @@
+[
+  {
+    "command": "uv run bcd detect exports/naip/princeton_tx/before.tif exports/naip/princeton_tx/after.tif -o exports/naip/princeton_tx/changes.geojson --model exports/siamese_unet/int8_static/model.onnx",
+    "buildings": 0,
+    "total_area_m2": 0,
+    "size": [
+      2048,
+      2048
+    ],
+    "pixel_size_m": [
+      0.5,
+      0.5
+    ],
+    "source_crs": "EPSG:26914",
+    "area_crs": "EPSG:26914",
+    "model_version": "siamese_unet-int8_static-2fae116f7ef2",
+    "seconds": 1.36,
+    "peak_rss_mb": 868.1,
+    "output": "exports/naip/princeton_tx/changes.geojson"
+  },
+  {
+    "command": "uv run bcd detect exports/naip/princeton_tx/before.tif exports/naip/princeton_tx/after.tif -o exports/naip/princeton_tx/changes_segformer.geojson --model exports/segformer_b0/int8_static/model.onnx",
+    "buildings": 227,
+    "total_area_m2": 172544.6,
+    "size": [
+      2048,
+      2048
+    ],
+    "pixel_size_m": [
+      0.5,
+      0.5
+    ],
+    "source_crs": "EPSG:26914",
+    "area_crs": "EPSG:26914",
+    "model_version": "segformer_b0-int8_static-b4dd8059177d",
+    "seconds": 2.68,
+    "peak_rss_mb": 1030.9,
+    "output": "exports/naip/princeton_tx/changes_segformer.geojson"
+  }
+]

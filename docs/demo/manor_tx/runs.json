@@ -1,0 +1,40 @@
+[
+  {
+    "command": "uv run bcd detect exports/naip/manor_tx/before.tif exports/naip/manor_tx/after.tif -o exports/naip/manor_tx/changes.geojson --model exports/siamese_unet/int8_static/model.onnx",
+    "buildings": 5,
+    "total_area_m2": 880.1,
+    "size": [
+      2048,
+      2048
+    ],
+    "pixel_size_m": [
+      0.5,
+      0.5
+    ],
+    "source_crs": "EPSG:26914",
+    "area_crs": "EPSG:26914",
+    "model_version": "siamese_unet-int8_static-2fae116f7ef2",
+    "seconds": 1.28,
+    "peak_rss_mb": 868.8,
+    "output": "exports/naip/manor_tx/changes.geojson"
+  },
+  {
+    "command": "uv run bcd detect exports/naip/manor_tx/before.tif exports/naip/manor_tx/after.tif -o exports/naip/manor_tx/changes_segformer.geojson --model exports/segformer_b0/int8_static/model.onnx",
+    "buildings": 18,
+    "total_area_m2": 23391.2,
+    "size": [
+      2048,
+      2048
+    ],
+    "pixel_size_m": [
+      0.5,
+      0.5
+    ],
+    "source_crs": "EPSG:26914",
+    "area_crs": "EPSG:26914",
+    "model_version": "segformer_b0-int8_static-b4dd8059177d",
+    "seconds": 2.33,
+    "peak_rss_mb": 1027.0,
+    "output": "exports/naip/manor_tx/changes_segformer.geojson"
+  }
+]
