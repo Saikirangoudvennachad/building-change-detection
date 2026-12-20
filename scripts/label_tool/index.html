@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAIP label tool</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>NAIP label tool</h1>
+  <p class="rules">One point per <strong>new</strong> building (in the later image, not in the earlier one), centre inside
+    the box. <kbd>Click</kbd> adds a point, <kbd>Shift</kbd>+click adds an unsure point, clicking a point removes it.
+    <kbd>Space</kbd> flips between the images, <kbd>Z</kbd> undoes, <kbd>N</kbd>/<kbd>P</kbd> go to the next or previous box, and
+    <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>S</kbd> saves. Rules: <code>docs/naip-labels/protocol.md</code>.</p>
+</header>
+<nav class="bar" aria-label="Controls">
+  <button id="prev" type="button">← Prev</button>
+  <select id="box" aria-label="Box"></select>
+  <button id="next" type="button">Next →</button>
+  <span class="sep"></span>
+  <button id="flip" type="button" aria-pressed="false">Showing: <span id="which"></span> (Space)</button>
+  <button id="side" type="button" aria-pressed="false">Side by side</button>
+  <label>Zoom <select id="zoom"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>×</label>
+  <span class="sep"></span>
+  <button id="undo" type="button">Undo (Z)</button>
+  <button id="save" type="button">Save</button>
+  <span id="status" role="status" aria-live="polite"></span>
+</nav>
+<main>
+  <div id="views">
+    <figure class="view" id="viewA"><canvas></canvas><figcaption></figcaption></figure>
+    <figure class="view" id="viewB" hidden><canvas></canvas><figcaption></figcaption></figure>
+  </div>
+  <div class="scale" aria-label="Scale bar"><span id="scalebar"></span> <span id="scaletext">25 m</span></div>
+  <p class="counts" id="counts"></p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
