@@ -5,6 +5,9 @@
 
 Finds buildings that appeared between two aerial or satellite images of the same place, and returns them as map polygons.
 
+**Interactive map:** [saikirangoudvennachad.github.io/building-change-detection](https://saikirangoudvennachad.github.io/building-change-detection/).
+Swipe between NAIP 2018 and 2022 for the three demo areas and switch each model's outlines on and off.
+
 ![NAIP 2018, NAIP 2022, then the polygons of the Phase 1 U-Net, the robust U-Net and SegFormer-B0, Princeton TX](docs/robustness/princeton_hero.jpg)
 
 *Princeton, Texas, 1 km². Left to right: NAIP 2018, NAIP 2022, then each model's polygons on the 2022 image:
@@ -110,6 +113,8 @@ SegFormer's was 15.75 MB.
 | [GeoTIFF input](docs/geotiff.md) | `bcd detect`, map coordinates and areas, input checks, memory use |
 | [NAIP demo](docs/demo/README.md) | Three Texas areas, 2018 → 2022: what the models got right and wrong |
 | [NAIP diagnosis](docs/naip-diagnosis.md) | Why the U-Net misses new houses on NAIP: colour/contrast and blur, tested without retraining |
+| [Map page](docs/site.md) | How the GitHub Pages map is built: reprojection, data, page weight, accessibility checks |
+| [NAIP label protocol](docs/naip-labels/protocol.md) | Two new areas, four 250 m boxes and the scoring rules, fixed before labelling |
 | [Robustness](docs/robustness.md) | Degraded LEVIR-CD benchmark, the robust U-Net retrain, NAIP results with the OSM precision proxy |
 | [Decision log](docs/decisions.md) | Key decisions across all phases: options, choice, reason, how it was checked |
 | [OSM check](docs/osm-check.md) | Whether OpenStreetMap history can score the NAIP areas: not yet, coverage is too thin |

@@ -26,6 +26,9 @@ jobs:
       - name: Lint
         run: uv run ruff check .
 
+      - name: Pages site check (files, GeoJSON, links, size)
+        run: python3 scripts/check_site.py
+
       - name: Build the C++ program (ONNX Runtime 1.32.0 linux-x64, sha256-checked by CMake)
         run: |
           uv run cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release

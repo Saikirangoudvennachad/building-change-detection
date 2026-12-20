@@ -244,3 +244,37 @@ the options, what was chosen and why, and how it was checked. Numbers link to th
   - **On NAIP,** the robust U-Net finds 332, 66 and 416 polygons, against 0, 5 and 0 for the Phase 1 U-Net.
     0.5–6.1% of them touch no current OSM building.
   - **Kept as it was:** the Phase 1 U-Net stays in the results table. The default model was not changed.
+
+### 19. A small labelled check on new NAIP areas
+- **What happened:** the demo areas have no labels, and OSM can give a precision proxy only (17, 18).
+- **Options:**
+  - label the demo areas;
+  - label new areas;
+  - label outlines;
+  - label points.
+- **Chosen:**
+  - **New areas** (Celina and Iowa Colony, TX), so the boxes are untouched by anything already looked at with
+    model output.
+  - **Four 250 m boxes**, drawn by seed 42 among the high-change half of a 4 × 4 grid.
+  - **Point labels,** one per new building, plus unsure points. Points are fast for one labeller and enough
+    for found/false counts. Outline quality is not measured.
+  - The protocol, the boxes and the scoring code were committed before labelling, and no model was run on the
+    areas. No bootstrap with n = 4 boxes.
+- **Checked:** [protocol](naip-labels/protocol.md). Results are pending the labels.
+
+### 20. A public map page
+- **What happened:** the README images are static. A swipe shows what the models found better than a strip of
+  panels does.
+- **Options:**
+  - Leaflet or MapLibre;
+  - a CDN or vendored files;
+  - with or without an OSM basemap.
+- **Chosen:**
+  - **Leaflet 1.9.4,** vendored with sha512 checks. A 1 km image overlay needs no vector-tile engine.
+  - **NAIP crops reprojected to Web Mercator** as the only base layer.
+  - **No OSM tiles,** so the tile usage policy does not come into it.
+  - A static `site/`, deployed by a Pages workflow.
+- **Checked:** [map page](site.md):
+  - page weight 0.74 MB on first load, 1.87 MB for every file;
+  - a CI check of the files, the GeoJSON and the links;
+  - browser checks at 390 and 1440 px.

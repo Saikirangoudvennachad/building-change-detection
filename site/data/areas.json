@@ -1,0 +1,209 @@
+{
+ "osm_snapshot": {
+  "hutto_tx": "2026-12-20T03:14:11Z",
+  "manor_tx": "2026-12-20T03:18:26Z",
+  "princeton_tx": "2026-12-20T03:23:32Z"
+ },
+ "osm_buffer_m": 2.0,
+ "areas": [
+  {
+   "id": "princeton_tx",
+   "title": "Princeton",
+   "years": [
+    2018,
+    2022
+   ],
+   "centre": [
+    -96.5093,
+    33.1697
+   ],
+   "items": {
+    "before": [
+     "tx_m_3309652_se_14_060_20181126_20190301"
+    ],
+    "after": [
+     "tx_m_3309652_se_14_060_20220704",
+     "tx_m_3309653_sw_14_060_20220704"
+    ]
+   },
+   "images": {
+    "before": "data/princeton_tx_before.webp",
+    "after": "data/princeton_tx_after.webp"
+   },
+   "models": {
+    "unet": {
+     "label": "Phase 1 U-Net",
+     "file": "data/princeton_tx_unet.geojson",
+     "threshold": 0.42,
+     "polygons": 0,
+     "total_area_m2": 0,
+     "median_area_m2": null,
+     "median_confidence": null,
+     "share_not_touching_osm": null
+    },
+    "unet_robust": {
+     "label": "Robust U-Net",
+     "file": "data/princeton_tx_unet_robust.geojson",
+     "threshold": 0.29,
+     "polygons": 416,
+     "total_area_m2": 182351,
+     "median_area_m2": 296,
+     "median_confidence": 0.909,
+     "share_not_touching_osm": 0.005
+    },
+    "segformer": {
+     "label": "SegFormer-B0",
+     "file": "data/princeton_tx_segformer.geojson",
+     "threshold": 0.27,
+     "polygons": 227,
+     "total_area_m2": 172545,
+     "median_area_m2": 518,
+     "median_confidence": 0.803,
+     "share_not_touching_osm": 0.0
+    }
+   },
+   "bounds": [
+    [
+     33.1649721,
+     -96.5149162
+    ],
+    [
+     33.1744222,
+     -96.5036746
+    ]
+   ]
+  },
+  {
+   "id": "hutto_tx",
+   "title": "Hutto",
+   "years": [
+    2018,
+    2022
+   ],
+   "centre": [
+    -97.533,
+    30.5363
+   ],
+   "items": {
+    "before": [
+     "tx_m_3009728_se_14_060_20181101_20190422"
+    ],
+    "after": [
+     "tx_m_3009728_se_14_060_20220611"
+    ]
+   },
+   "images": {
+    "before": "data/hutto_tx_before.webp",
+    "after": "data/hutto_tx_after.webp"
+   },
+   "models": {
+    "unet": {
+     "label": "Phase 1 U-Net",
+     "file": "data/hutto_tx_unet.geojson",
+     "threshold": 0.42,
+     "polygons": 0,
+     "total_area_m2": 0,
+     "median_area_m2": null,
+     "median_confidence": null,
+     "share_not_touching_osm": null
+    },
+    "unet_robust": {
+     "label": "Robust U-Net",
+     "file": "data/hutto_tx_unet_robust.geojson",
+     "threshold": 0.29,
+     "polygons": 332,
+     "total_area_m2": 149372,
+     "median_area_m2": 300,
+     "median_confidence": 0.88,
+     "share_not_touching_osm": 0.006
+    },
+    "segformer": {
+     "label": "SegFormer-B0",
+     "file": "data/hutto_tx_segformer.geojson",
+     "threshold": 0.27,
+     "polygons": 148,
+     "total_area_m2": 153840,
+     "median_area_m2": 575,
+     "median_confidence": 0.774,
+     "share_not_touching_osm": 0.0
+    }
+   },
+   "bounds": [
+    [
+     30.5316175,
+     -97.5384079
+    ],
+    [
+     30.5409817,
+     -97.5275975
+    ]
+   ]
+  },
+  {
+   "id": "manor_tx",
+   "title": "Manor",
+   "years": [
+    2018,
+    2022
+   ],
+   "centre": [
+    -97.5333,
+    30.344
+   ],
+   "items": {
+    "before": [
+     "tx_m_3009744_ne_14_060_20181101_20190426"
+    ],
+    "after": [
+     "tx_m_3009744_ne_14_060_20220611"
+    ]
+   },
+   "images": {
+    "before": "data/manor_tx_before.webp",
+    "after": "data/manor_tx_after.webp"
+   },
+   "models": {
+    "unet": {
+     "label": "Phase 1 U-Net",
+     "file": "data/manor_tx_unet.geojson",
+     "threshold": 0.42,
+     "polygons": 5,
+     "total_area_m2": 880,
+     "median_area_m2": 151,
+     "median_confidence": 0.914,
+     "share_not_touching_osm": 0.0
+    },
+    "unet_robust": {
+     "label": "Robust U-Net",
+     "file": "data/manor_tx_unet_robust.geojson",
+     "threshold": 0.29,
+     "polygons": 66,
+     "total_area_m2": 36944,
+     "median_area_m2": 394,
+     "median_confidence": 0.855,
+     "share_not_touching_osm": 0.061
+    },
+    "segformer": {
+     "label": "SegFormer-B0",
+     "file": "data/manor_tx_segformer.geojson",
+     "threshold": 0.27,
+     "polygons": 18,
+     "total_area_m2": 23391,
+     "median_area_m2": 660,
+     "median_confidence": 0.813,
+     "share_not_touching_osm": 0.167
+    }
+   },
+   "bounds": [
+    [
+     30.3393212,
+     -97.5386937
+    ],
+    [
+     30.3486781,
+     -97.5278977
+    ]
+   ]
+  }
+ ]
+}

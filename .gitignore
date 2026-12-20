@@ -1,5 +1,6 @@
 # Data, weights and experiment outputs never go into git
 data/
+!site/data/
 runs/
 mlruns/
 *.pt

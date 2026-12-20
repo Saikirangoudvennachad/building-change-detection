@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New buildings in Texas, 2018 to 2022: three change-detection models on NAIP imagery</title>
+<meta name="description" content="Compare the outlines three building change-detection models drew on public-domain NAIP aerial imagery of three Texas areas, with a before/after swipe.">
+<meta name="theme-color" content="#eef2f4">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/atkinson-hyperlegible-5.3.1/atkinson-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#controls">Skip to the map controls</a>
+<header class="masthead">
+  <h1>New buildings in three Texas suburbs, 2018 to 2022, as three models saw them</h1>
+  <p class="lede">Each model compares a 2018 and a 2022 aerial photo of the same square kilometre and outlines the
+    buildings that appeared. None of them was trained on this imagery. Swipe between the years, switch models on and off,
+    and click an outline to see its area and the model’s confidence.</p>
+</header>
+
+<main>
+  <section class="workbench" aria-label="Map">
+    <div class="mapcol">
+      <div id="map" class="map" role="region" aria-label="Map of the selected area. Use the arrow keys to pan and plus or minus to zoom." tabindex="0"></div>
+      <div class="swipe">
+        <label for="swipe">Swipe between the years</label>
+        <div class="swipe-row">
+          <span class="year" id="year-left">2018</span>
+          <input id="swipe" type="range" min="0" max="100" step="1" value="50"
+                 aria-describedby="swipe-help">
+          <span class="year" id="year-right">2022</span>
+        </div>
+        <p id="swipe-help" class="help">Left of the line is the earlier photo, right of it the later one with the
+          outlines, which come from the later photo.</p>
+      </div>
+    </div>
+
+    <div class="ledger" id="controls">
+      <fieldset class="areas">
+        <legend>Area</legend>
+        <div class="area-buttons" id="area-buttons"></div>
+      </fieldset>
+      <fieldset class="models">
+        <legend>Outlines</legend>
+        <div id="model-toggles"></div>
+      </fieldset>
+      <div class="table-wrap">
+        <table id="ledger-table">
+          <caption id="ledger-caption">Polygons per model</caption>
+          <thead>
+            <tr><th scope="col">Model</th><th scope="col">Polygons</th><th scope="col">Median area</th>
+              <th scope="col">Median conf.</th><th scope="col">Off OSM</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="help" id="ledger-note"></p>
+    </div>
+  </section>
+
+  <section class="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title" class="visually-hidden">About these results</h2>
+    <article>
+      <h3>What you are looking at</h3>
+      <p>The photos are from <a href="https://naip-usdaonline.hub.arcgis.com/">NAIP</a>, the US Department of
+        Agriculture’s aerial survey, flown in late 2018 and mid 2022. Each area is <span class="num">1024 m</span> square,
+        resampled to <span class="num">0.5 m</span> pixels for the models, and shown here at about <span class="num">0.7 m</span>.</p>
+      <p>The models were trained on <a href="https://justchenhao.github.io/LEVIR/">LEVIR-CD</a>, a benchmark of Google
+        Earth images of Texas cities. Their outlines are copied unchanged from their runs, at the thresholds they were given
+        on LEVIR-CD validation data.</p>
+    </article>
+    <article>
+      <h3>Which model is the default, and why</h3>
+      <p>The command line tool and the web service run the <strong>Phase 1 U-Net</strong> unless told otherwise. It was
+        chosen on LEVIR-CD validation data alone, before any NAIP image was looked at, and it has the best LEVIR-CD test
+        score of the three (F1 <span class="num">0.866</span>).</p>
+      <p>On these photos it finds almost nothing. The <strong>robust U-Net</strong> is the same network, trained once more
+        with colour and blur changes added. Its checkpoint and threshold were also picked on validation data only: the
+        clean set plus three copies made to look like NAIP. It gives up <span class="num">0.023</span> F1 on the clean
+        benchmark and keeps <span class="num">0.79</span> on the NAIP-like copy, where the Phase 1 U-Net scores
+        <span class="num">0.008</span>.</p>
+    </article>
+    <article>
+      <h3>What this does not show</h3>
+      <p>These three areas have <strong>no ground truth</strong>, so nothing here is an accuracy score. A polygon
+        count says how much a model marked, not how much it got right. The last column is a precision proxy only: the
+        share of polygons that touch no building in today’s OpenStreetMap. A low share means a model is not marking
+        empty land; it cannot tell a good outline from a merged row of houses.</p>
+      <p id="label-scores">Scores against hand-labelled points, in four boxes from two other Texas areas, will appear here
+        once the labelling is finished.</p>
+      <p>Details and every command that reproduces these numbers:
+        <a href="https://github.com/Saikirangoudvennachad/building-change-detection">the repository</a> and its
+        <a href="https://github.com/Saikirangoudvennachad/building-change-detection/blob/main/docs/robustness.md">robustness
+          page</a>.</p>
+    </article>
+  </section>
+</main>
+
+<footer class="credits">
+  <p>Imagery: NAIP, USDA Farm Production and Conservation Business Center, public domain, accessed through the
+    Microsoft Planetary Computer. The OpenStreetMap figures use data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap
+    contributors</a>, ODbL 1.0; no OpenStreetMap tiles are loaded. Map: <a href="https://leafletjs.com">Leaflet</a> 1.9.4
+    (BSD-2-Clause). Type: Atkinson Hyperlegible and IBM Plex Mono (SIL Open Font License). Code: MIT. No model weights
+    are published.</p>
+</footer>
+<script src="vendor/leaflet-1.9.4/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
