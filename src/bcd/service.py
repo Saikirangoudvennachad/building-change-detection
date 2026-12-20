@@ -1,4 +1,4 @@
-"""HTTP service: two images in, building-change polygons out. FastAPI + onnxruntime CPU, no torch.
+"""HTTP service: two images (PNG/JPEG, or GeoTIFF) in, building-change polygons out. FastAPI + onnxruntime CPU, no torch.
 
     BCD_MODEL=exports/siamese_unet/int8_static/model.onnx uv run uvicorn --factory bcd.service:create_app --port 8000
 
@@ -14,6 +14,10 @@ Settings (environment variables):
   BCD_PIXEL_SIZE_M     ground size of a pixel, for areas (default 0.5, LEVIR-CD)
 
 Endpoints: GET /healthz, GET /readyz, POST /predict, GET /metrics.
+
+PNG/JPEG pairs: sides must be multiples of 256; polygons in pixel coordinates (or an optional affine).
+GeoTIFF pairs (3-band uint8, same CRS, size and grid): any size (padded internally); polygons in EPSG:4326
+with per-building area_m2 and mean_confidence (bcd.geo).
 """
 
 from __future__ import annotations
@@ -39,13 +43,15 @@ from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
 
+from bcd import geo
 from bcd.infer import TILE, Predictor
-from bcd.polygons import CleanupParams, mask_to_polygons, rasterize, to_geojson
+from bcd.polygons import DEFAULT_CLEANUP, CleanupParams, mask_to_polygons, rasterize, to_geojson
 
 log = logging.getLogger("bcd.service")
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 JPEG_MAGIC = b"\xff\xd8\xff"
+TIFF_MAGIC = (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")  # classic and BigTIFF, both byte orders
 NEAR_THRESHOLD = 0.1  # confidence log: share of pixels with |p - threshold| <= this
 
 
@@ -65,11 +71,11 @@ class Settings:
     log_dir: Path = field(default_factory=lambda: Path(_env("BCD_LOG_DIR", "logs")))
     pixel_size_m: float = field(default_factory=lambda: _env("BCD_PIXEL_SIZE_M", 0.5, float))
     cleanup: CleanupParams = field(default_factory=lambda: CleanupParams(
-        # selected on val with the U-Net INT8 static model (scripts/polygon_eval.py tune)
-        close_px=_env("BCD_CLOSE_PX", 0, int),
-        min_area_px=_env("BCD_MIN_AREA_PX", 256, int),
-        max_hole_px=_env("BCD_MAX_HOLE_PX", 32, int),
-        simplify_px=_env("BCD_SIMPLIFY_PX", 1.5, float),
+        # defaults selected on val with the U-Net INT8 static model (scripts/polygon_eval.py tune)
+        close_px=_env("BCD_CLOSE_PX", DEFAULT_CLEANUP.close_px, int),
+        min_area_px=_env("BCD_MIN_AREA_PX", DEFAULT_CLEANUP.min_area_px, int),
+        max_hole_px=_env("BCD_MAX_HOLE_PX", DEFAULT_CLEANUP.max_hole_px, int),
+        simplify_px=_env("BCD_SIMPLIFY_PX", DEFAULT_CLEANUP.simplify_px, float),
     ))
 
 
@@ -105,12 +111,19 @@ class ApiError(HTTPException):
         self.reason = reason
 
 
-def read_upload(upload: UploadFile, name: str, s: Settings) -> np.ndarray:
+def read_bytes(upload: UploadFile, name: str, s: Settings) -> tuple[bytes, str]:
+    """Upload bytes (within the byte limit) and their format: "image" (PNG/JPEG) or "geotiff"."""
     data = upload.file.read(s.max_bytes + 1)
     if len(data) > s.max_bytes:
         raise ApiError(413, "too_many_bytes", f"{name}: larger than {s.max_bytes} bytes")
-    if not data.startswith((PNG_MAGIC, JPEG_MAGIC)):
-        raise ApiError(415, "unsupported_type", f"{name}: not a PNG or JPEG image")
+    if data.startswith((PNG_MAGIC, JPEG_MAGIC)):
+        return data, "image"
+    if data.startswith(TIFF_MAGIC):
+        return data, "geotiff"
+    raise ApiError(415, "unsupported_type", f"{name}: not a PNG, JPEG or GeoTIFF image")
+
+
+def decode_image(data: bytes, name: str, s: Settings) -> np.ndarray:
     try:
         im = Image.open(io.BytesIO(data))
         w, h = im.size  # header only: check the size before decoding pixels
@@ -185,6 +198,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def prom():
         return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
+    def predict_geotiff(p: Predictor, da: bytes, db: bytes, transform: str | None):
+        from rasterio.errors import RasterioIOError
+        from rasterio.io import MemoryFile
+
+        if transform:
+            raise ApiError(422, "transform_with_geotiff", "transform: not allowed with GeoTIFFs, which carry "
+                                                          "their own georeferencing")
+        with MemoryFile(da) as fa, MemoryFile(db) as fb:
+            try:
+                ra, rb = fa.open(), fb.open()
+            except RasterioIOError:
+                raise ApiError(400, "undecodable", "cannot read GeoTIFF") from None
+            with ra, rb:
+                for name, ds in (("before", ra), ("after", rb)):
+                    if max(ds.width, ds.height) > s.max_side:
+                        raise ApiError(413, "too_large", f"{name}: {ds.width}x{ds.height} exceeds the maximum "
+                                                         f"side of {s.max_side} px")
+                try:
+                    geo.check_pair(ra, rb)
+                    with slots:
+                        res = geo.detect(ra, rb, p, s.cleanup)
+                        inside = rasterize(res.polygons, res.mask.shape)
+                except geo.GeoInputError as e:
+                    raise ApiError(422, e.reason, e.detail) from None
+                except Exception as e:
+                    log.exception("inference failed")
+                    raise ApiError(500, "inference_failed", type(e).__name__) from None
+        return res, inside
+
     @app.post("/predict")
     def predict(before: Annotated[UploadFile, File()], after: Annotated[UploadFile, File()],
                 include_mask: Annotated[bool, Form()] = False, transform: Annotated[str | None, Form()] = None):
@@ -192,8 +234,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p: Predictor | None = state["predictor"]
         if not state["ready"] or p is None:
             raise ApiError(503, "not_ready", "model not loaded")
+        (da, fmt_a), (db, fmt_b) = read_bytes(before, "before", s), read_bytes(after, "after", s)
+        if fmt_a != fmt_b:
+            raise ApiError(422, "format_mismatch", f"before is {fmt_a}, after is {fmt_b}; send two of the same kind")
+        if fmt_a == "geotiff":
+            res, inside = predict_geotiff(p, da, db, transform)
+            return respond(p, "geotiff", res.prob, res.mask, res.polygons, res.stats, inside, res.geojson,
+                           include_mask, t0, image_extra={"crs": res.info.crs.to_string()},
+                           changed_area_m2=res.geojson["metadata"]["total_area_m2"],
+                           warnings=res.info.warnings)
         affine = parse_transform(transform)
-        a, b = read_upload(before, "before", s), read_upload(after, "after", s)
+        a, b = decode_image(da, "before", s), decode_image(db, "after", s)
         if a.shape != b.shape:
             raise ApiError(422, "size_mismatch",
                            f"before is {a.shape[1]}x{a.shape[0]}, after is {b.shape[1]}x{b.shape[0]}")
@@ -208,15 +259,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as e:
             log.exception("inference failed")
             raise ApiError(500, "inference_failed", type(e).__name__) from None
-        mean_in = float(pred.prob[inside].mean()) if inside.any() else None
-        near = float((np.abs(pred.prob - p.threshold) <= NEAR_THRESHOLD).mean())
+        changed_px = int(inside.sum())
+        return respond(p, "image", pred.prob, pred.mask, polys, stats, inside,
+                       to_geojson(polys, affine, s.pixel_size_m), include_mask, t0,
+                       changed_area_m2=round(changed_px * s.pixel_size_m**2, 2))
+
+    def respond(p: Predictor, fmt: str, prob: np.ndarray, mask: np.ndarray, polys: list, stats, inside: np.ndarray,
+                geojson: dict, include_mask: bool, t0: float, changed_area_m2: float,
+                image_extra: dict | None = None, warnings: list[str] | None = None) -> JSONResponse:
+        h, w = mask.shape
+        mean_in = float(prob[inside].astype(np.float32).mean()) if inside.any() else None
+        near = float((np.abs(prob.astype(np.float32) - p.threshold) <= NEAR_THRESHOLD).mean())
         latency = time.perf_counter() - t0
         rid = uuid.uuid4().hex
-        changed_px = int(inside.sum())
         summary = {
             "buildings": len(polys),
-            "changed_pixels": changed_px,
-            "changed_area_m2": round(changed_px * s.pixel_size_m**2, 2),
+            "changed_pixels": int(inside.sum()),
+            "changed_area_m2": changed_area_m2,
             "mean_probability_in_polygons": None if mean_in is None else round(mean_in, 4),
             "near_threshold_share": round(near, 6),
             "invalid_geometries_repaired": stats.invalid_before_repair,
@@ -228,17 +287,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                       "service_version": app.version}
         clog.write({
             "ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "request_id": rid,
-            "model_version": p.version, "threshold": p.threshold, "width": w, "height": h,
+            "model_version": p.version, "threshold": p.threshold, "format": fmt, "width": w, "height": h,
             "latency_ms": summary["latency_ms"], "buildings": len(polys),
             "mean_prob_in_polygons": summary["mean_probability_in_polygons"],
             "near_threshold_share": summary["near_threshold_share"],
         })
         metrics.latency.observe(latency)
-        body = {"request_id": rid, "model": model_info, "image": {"width": w, "height": h},
-                "summary": summary, "geojson": to_geojson(polys, affine, s.pixel_size_m)}
+        body = {"request_id": rid, "model": model_info,
+                "image": {"width": w, "height": h, "format": fmt, **(image_extra or {})},
+                "summary": summary, "geojson": geojson}
+        if warnings:
+            body["warnings"] = warnings
         if include_mask:
             buf = io.BytesIO()
-            Image.fromarray(pred.mask.astype(np.uint8) * 255).save(buf, format="PNG")
+            Image.fromarray(mask.astype(np.uint8) * 255).save(buf, format="PNG")
             body["mask_png_base64"] = base64.b64encode(buf.getvalue()).decode()
         return JSONResponse(body, headers={"X-Request-ID": rid})
 

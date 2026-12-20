@@ -19,7 +19,7 @@ from bcd.models import build_model
 from bcd.onnx_export import export
 from bcd.service import Settings, create_app
 
-LOG_KEYS = {"ts", "request_id", "model_version", "threshold", "width", "height", "latency_ms", "buildings",
+LOG_KEYS = {"ts", "request_id", "model_version", "threshold", "format", "width", "height", "latency_ms", "buildings",
             "mean_prob_in_polygons", "near_threshold_share"}
 
 
@@ -72,7 +72,7 @@ def test_health_ready_and_predict(model_dir: Path, tmp_path: Path):
         assert r.status_code == 200, r.text
         body = r.json()
         assert r.headers["X-Request-ID"] == body["request_id"]
-        assert body["image"] == {"width": 512, "height": 256}
+        assert body["image"] == {"width": 512, "height": 256, "format": "image"}
         thr = json.loads((model_dir / "threshold.json").read_text())["threshold"]
         assert body["model"]["threshold"] == thr and body["model"]["version"].startswith("siamese_unet-")
         gj = body["geojson"]

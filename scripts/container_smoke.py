@@ -32,6 +32,19 @@ def png(arr: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
+def geotiff(arr: np.ndarray) -> bytes:
+    """A 3-band uint8 GeoTIFF in UTM 14N with 0.5 m pixels."""
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_origin
+
+    h, w, _ = arr.shape
+    with MemoryFile() as mem:
+        with mem.open(driver="GTiff", height=h, width=w, count=3, dtype="uint8", crs="EPSG:32614",
+                      transform=from_origin(620000.0, 3350000.0, 0.5, 0.5)) as dst:
+            dst.write(arr.transpose(2, 0, 1))
+        return mem.read()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--image", default="bcd-service:ci")
@@ -75,15 +88,24 @@ def main() -> None:
                          files={"before": ("a.png", png(a[:300]), "image/png"),
                                 "after": ("b.png", png(b[:300]), "image/png")})
         assert bad.status_code == 422 and bad.json()["error"] == "size_not_multiple", bad.text
+        # GeoTIFF pair of a size that is not a multiple of 256: padded inside, EPSG:4326 out
+        g = httpx.post(f"{url}/predict", timeout=120,
+                       files={"before": ("a.tif", geotiff(a[:300, :400]), "image/tiff"),
+                              "after": ("b.tif", geotiff(b[:300, :400]), "image/tiff")})
+        assert g.status_code == 200, g.text
+        gbody = g.json()
+        assert gbody["image"]["format"] == "geotiff" and gbody["image"]["crs"] == "EPSG:32614", gbody["image"]
+        assert gbody["geojson"]["metadata"]["coordinates"].startswith("EPSG:4326")
         metrics = httpx.get(f"{url}/metrics", timeout=5).text
-        assert 'bcd_requests_total{endpoint="/predict",status="200"} 1.0' in metrics
+        assert 'bcd_requests_total{endpoint="/predict",status="200"} 2.0' in metrics
         user = subprocess.run(["docker", "exec", name, "id", "-u"], capture_output=True, text=True,
                               check=True).stdout.strip()
         assert user != "0", "container runs as root"
         torch_check = subprocess.run(["docker", "exec", name, "python", "-c", "import torch"], capture_output=True,
                                      check=False)
         assert torch_check.returncode != 0, "torch found in the runtime image"
-        print(json.dumps({"readyz": ready.json(), "summary": body["summary"], "uid": user,
+        print(json.dumps({"readyz": ready.json(), "summary": body["summary"],
+                          "geotiff_summary": gbody["summary"], "uid": user,
                           "torch_in_image": False}, indent=2))
     finally:
         logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True, check=False)

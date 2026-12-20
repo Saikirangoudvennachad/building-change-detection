@@ -36,6 +36,10 @@ class CleanupParams:
     simplify_px: float = 0.0  # Douglas-Peucker tolerance in pixels; 0 = only collinear points removed
 
 
+# Selected on LEVIR-CD val with the U-Net INT8 static model (scripts/polygon_eval.py tune); in pixels at 0.5 m.
+DEFAULT_CLEANUP = CleanupParams(close_px=0, min_area_px=256, max_hole_px=32, simplify_px=1.5)
+
+
 @dataclass
 class PolygonStats:
     traced: int = 0  # polygons traced from the cleaned mask

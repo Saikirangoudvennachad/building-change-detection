@@ -11,9 +11,13 @@ dependencies = [
     "onnxscript>=0.7.2",
     "opencv-python-headless>=5.1.0.95",
     "pillow>=12.2.0",
+    "rasterio>=1.5.2",
     "shapely>=2.2.0",
     "torch>=2.15.0",
 ]
+
+[project.scripts]
+bcd = "bcd.cli:main"
 
 [dependency-groups]
 dev = [
@@ -30,6 +34,7 @@ serve = [
     "pillow>=12.2.0",
     "prometheus-client>=0.27.0",
     "python-multipart>=0.0.34",
+    "rasterio>=1.5.2",
     "shapely>=2.2.0",
     "uvicorn>=0.57.0",
 ]
