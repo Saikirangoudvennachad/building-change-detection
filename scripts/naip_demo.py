@@ -55,12 +55,12 @@ def items(bbox: list[float], year: int) -> list[dict]:
     return sorted(feats, key=lambda f: f["id"])
 
 
-def read_mosaic(feats: list[dict], token: str, crs, transform, n: int) -> np.ndarray:
+def read_mosaic(feats: list[dict], token: str, crs, transform, n: int, resampling: str = "bilinear") -> np.ndarray:
     out = np.zeros((3, n, n), np.uint8)
     filled = np.zeros((n, n), bool)
     for f in feats:
         with rasterio.open(f"{f['assets']['image']['href']}?{token}") as ds, \
-                WarpedVRT(ds, crs=crs, transform=transform, width=n, height=n, resampling=Resampling.bilinear,
+                WarpedVRT(ds, crs=crs, transform=transform, width=n, height=n, resampling=Resampling[resampling],
                           nodata=0) as vrt:
             data = vrt.read([1, 2, 3])
             valid = vrt.read_masks(1) > 0
@@ -72,7 +72,8 @@ def read_mosaic(feats: list[dict], token: str, crs, transform, n: int) -> np.nda
     return out
 
 
-def fetch(names: list[str], res: float, n_px: int) -> None:
+def fetch(names: list[str], res: float, n_px: int, resampling: str = "bilinear", raw: Path | None = None) -> None:
+    raw = raw or RAW
     token = httpx.get(SAS, timeout=60).raise_for_status().json()["token"]
     for name in names:
         a = AREAS[name]
@@ -85,16 +86,16 @@ def fetch(names: list[str], res: float, n_px: int) -> None:
         (cx,), (cy,) = warp_points("EPSG:4326", crs, [a["lon"]], [a["lat"]])
         half = n_px * res / 2
         transform = from_origin(round(cx - half), round(cy + half), res, res)
-        d = RAW / name
+        d = raw / name
         d.mkdir(parents=True, exist_ok=True)
         src = {"area": name, "centre_lonlat": [a["lon"], a["lat"]], "crs": crs, "pixel_size_m": res,
-               "size_px": n_px, "resampling": "bilinear, bands 1-3, onto the grid above",
+               "size_px": n_px, "resampling": f"{resampling}, bands 1-3, onto the grid above",
                "bounds_lonlat": [round(v, 6) for v in transform_bounds(
                    crs, "EPSG:4326", transform.c, transform.f - n_px * res, transform.c + n_px * res, transform.f)],
                "stac_api": STAC, "collection": "naip", "years": {}}
         for side, year in zip(("before", "after"), a["years"], strict=True):
             feats = by_year[year]
-            img = read_mosaic(feats, token, crs, transform, n_px)
+            img = read_mosaic(feats, token, crs, transform, n_px, resampling)
             with rasterio.open(d / f"{side}.tif", "w", driver="GTiff", height=n_px, width=n_px, count=3,
                                dtype="uint8", crs=crs, transform=transform, compress="deflate", tiled=True,
                                photometric="RGB") as dst:

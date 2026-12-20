@@ -87,6 +87,7 @@ and setting was chosen on the validation split, and the test split was scored on
 | [Phase 4](docs/phase4.md) | Building polygons, the web API, confidence logging for drift, Docker, kind, the rolling update and load test |
 | [GeoTIFF input](docs/geotiff.md) | `bcd detect`, map coordinates and areas, input checks, memory use |
 | [NAIP demo](docs/demo/README.md) | Three Texas areas, 2018 → 2022: what the models got right and wrong |
+| [NAIP diagnosis](docs/naip-diagnosis.md) | Why the U-Net misses new houses on NAIP: colour/contrast and blur, tested without retraining |
 | [Data and license](docs/data-and-license.md) | Dataset and weight terms, what is not published, third-party code, citation |
 
 Every number on these pages comes from a real run, and each page ends with the commands that reproduce it.

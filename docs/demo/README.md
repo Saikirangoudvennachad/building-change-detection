@@ -97,6 +97,9 @@ weights. That is the most likely reason SegFormer transfers better here, but thi
 Fixing this would mean fine-tuning on labelled NAIP pairs, or training with stronger colour and blur
 augmentation. That is not part of this project.
 
+**Follow-up:** [why the U-Net misses these houses](../naip-diagnosis.md). It is input colour/contrast and
+blur, tested without retraining.
+
 ## Open in geojson.io
 
 Open [`princeton_tx/changes_segformer.geojson`](princeton_tx/changes_segformer.geojson) at
