@@ -4,6 +4,7 @@
     uv run python scripts/robustness.py build           # data/LEVIR-CD-degraded/<kind>/{val,test} (gitignored)
     uv run python scripts/robustness.py score --checkpoint runs/<model>/best.pt   # degraded TEST, once per model
     uv run python scripts/robustness.py table           # the robustness table from exports/robustness/
+    uv run python scripts/robustness.py aug-coverage    # RobustAug crop statistics vs NAIP crop statistics
 
 Degraded copies are PNGs with the original labels (symlinked). Scoring calls bcd.evaluate with the model's own
 val-selected threshold.json, so nothing about the test sets feeds back into any choice.
@@ -110,15 +111,64 @@ def table(args) -> None:
          for m, ks in rows.items()}, indent=2) + "\n")
 
 
+def crop_stats(img: np.ndarray) -> tuple[float, float, float]:
+    """Luma median, luma std and contrast-normalised sharpness of an HWC uint8 crop."""
+    y = img.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    sharp = (np.abs(np.diff(y, axis=1)).mean() + np.abs(np.diff(y, axis=0)).mean()) / 2
+    return float(np.median(y)), float(y.std()), float(sharp / max(y.std(), 1e-6))
+
+
+def aug_coverage(args) -> None:
+    """2,000 augmented 256 px train crops (seed 0) vs every 256 px crop of the six NAIP demo images."""
+    import rasterio
+
+    from bcd.data import LevirCD, RobustAug
+
+    def pct(v):
+        return [round(float(x), 3) for x in np.percentile(v, [5, 50, 95])]
+
+    ds = LevirCD(CLEAN, "train", train=False)
+    rng = np.random.default_rng(0)
+    aug = RobustAug()
+    plain, augd = [], []
+    for _ in range(2000):
+        i, t = int(rng.integers(len(ds.names))), int(rng.integers(ds.tiles_per_image))
+        y0, x0 = ds.tile_origin(t)
+        crop = np.asarray(ds.arrays["A"][i, y0:y0 + 256, x0:x0 + 256])
+        plain.append(crop_stats(crop))
+        augd.append(crop_stats(aug(crop, rng)))
+    naip = []
+    for f in sorted(Path("exports/naip").glob("*/*.tif")):
+        if f.stem not in ("before", "after"):
+            continue
+        with rasterio.open(f) as d:
+            img = d.read().transpose(1, 2, 0)
+        for y0 in range(0, img.shape[0] - 255, 256):
+            for x0 in range(0, img.shape[1] - 255, 256):
+                naip.append(crop_stats(img[y0:y0 + 256, x0:x0 + 256]))
+    plain, augd, naip = map(np.array, (plain, augd, naip))
+    res = {"aug": RobustAug().as_dict(), "percentiles": "5 / 50 / 95, per 256 px crop"}
+    for name, arr in (("levir_train_plain", plain), ("levir_train_robust_aug", augd), ("naip_demo_crops", naip)):
+        res[name] = {"crops": len(arr), "luma_median": pct(arr[:, 0]), "luma_std": pct(arr[:, 1]),
+                     "sharpness_per_std": pct(arr[:, 2])}
+    for k, j in (("luma_median", 0), ("luma_std", 1), ("sharpness_per_std", 2)):
+        lo, hi = np.percentile(augd[:, j], [1, 99])
+        res[f"share_of_naip_crops_inside_aug_1_99_range_{k}"] = round(float(((naip[:, j] >= lo) & (naip[:, j] <= hi)).mean()), 3)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "aug_coverage.json").write_text(json.dumps(res, indent=2) + "\n")
+    print(json.dumps(res, indent=2))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["histmatch-val", "build", "score", "table"])
+    ap.add_argument("step", choices=["histmatch-val", "build", "score", "table", "aug-coverage"])
     ap.add_argument("--model", default="exports/siamese_unet/int8_static/model.onnx", help="histmatch-val: ONNX model")
     ap.add_argument("--checkpoint", help="score: best.pt or model.onnx (threshold.json next to it)")
     ap.add_argument("--kinds", nargs="+", default=list(KINDS), help="score: clean and/or degradation kinds")
     ap.add_argument("--device", default=None)
     args = ap.parse_args()
-    {"histmatch-val": histmatch_val, "build": build, "score": score, "table": table}[args.step](args)
+    {"histmatch-val": histmatch_val, "build": build, "score": score, "table": table,
+     "aug-coverage": aug_coverage}[args.step](args)
 
 
 if __name__ == "__main__":

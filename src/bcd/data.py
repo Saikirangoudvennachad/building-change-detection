@@ -18,8 +18,10 @@ three 1024x1024 PNGs per sample would otherwise bottleneck training.
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
 from PIL import Image
@@ -84,8 +86,48 @@ def normalize(img: np.ndarray) -> torch.Tensor:
     return torch.from_numpy(np.ascontiguousarray(x.transpose(2, 0, 1)))
 
 
-def augment(a: np.ndarray, b: np.ndarray, m: np.ndarray, rng: np.random.Generator):
-    """Same geometric transform for a, b, m; independent photometric jitter for a and b."""
+@dataclass(frozen=True)
+class RobustAug:
+    """Photometric + blur augmentation for the robust U-Net, drawn independently for each date.
+
+    Ranges were fixed before training (docs/robustness.md) to cover the NAIP demo statistics: luma median
+    123-150 (LEVIR-CD train: 93), luma std 17-46 (48), contrast-normalised sharpness about 0.4 of LEVIR-CD's.
+    With probability p_photometric: saturation, then gamma, then contrast about the crop's mean luma, then an
+    additive brightness shift (0-255 units), clipped to 0-255. Then, with probability p_blur, a Gaussian blur.
+    """
+
+    p_photometric: float = 0.8
+    saturation: tuple[float, float] = (0.5, 1.2)
+    gamma: tuple[float, float] = (0.7, 1.4)
+    contrast: tuple[float, float] = (0.35, 1.15)
+    brightness: tuple[float, float] = (-20.0, 60.0)
+    p_blur: float = 0.5
+    blur_sigma: tuple[float, float] = (0.5, 2.0)
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+    def __call__(self, img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        x = img.astype(np.float32)
+        if rng.random() < self.p_photometric:
+            sat = rng.uniform(*self.saturation)
+            gamma = rng.uniform(*self.gamma)
+            contrast = rng.uniform(*self.contrast)
+            brightness = rng.uniform(*self.brightness)
+            gray = x @ np.array([0.299, 0.587, 0.114], np.float32)
+            x = gray[..., None] + sat * (x - gray[..., None])
+            x = 255.0 * (np.clip(x, 0, 255) / 255.0) ** gamma
+            mean = float((x @ np.array([0.299, 0.587, 0.114], np.float32)).mean())
+            x = (x - mean) * contrast + mean + brightness
+        x = np.clip(x, 0, 255).astype(np.uint8)
+        if rng.random() < self.p_blur:
+            x = cv2.GaussianBlur(x, (0, 0), rng.uniform(*self.blur_sigma))
+        return x
+
+
+def augment(a: np.ndarray, b: np.ndarray, m: np.ndarray, rng: np.random.Generator, robust: RobustAug | None = None):
+    """Same geometric transform for a, b, m; independent photometric jitter for a and b (the Phase 1 jitter, or
+    RobustAug when given, which replaces it)."""
     k = int(rng.integers(4))
     a, b, m = np.rot90(a, k), np.rot90(b, k), np.rot90(m, k)
     if rng.random() < 0.5:
@@ -101,6 +143,8 @@ def augment(a: np.ndarray, b: np.ndarray, m: np.ndarray, rng: np.random.Generato
             img = np.clip((img.astype(np.float32) - mean) * contrast + mean + brightness, 0, 255).astype(np.uint8)
         return img
 
+    if robust is not None:
+        return robust(np.ascontiguousarray(a), rng), robust(np.ascontiguousarray(b), rng), m
     return jitter(a), jitter(b), m
 
 
@@ -116,6 +160,7 @@ class LevirCD(Dataset):
         samples_per_image: int | None = None,
         cache_root: str | Path | None = None,
         seed: int = 0,
+        robust_aug: RobustAug | None = None,
     ):
         self.split_dir = Path(root) / split
         self.names = list_pairs(self.split_dir)
@@ -132,6 +177,7 @@ class LevirCD(Dataset):
         self.samples_per_image = samples_per_image or self.tiles_per_image
         self.seed = seed
         self.epoch = 0
+        self.robust_aug = robust_aug
 
     @property
     def arrays(self) -> dict[str, np.ndarray]:
@@ -171,7 +217,7 @@ class LevirCD(Dataset):
         b = np.asarray(self.arrays["B"][img, y:y + c, x:x + c])
         m = np.asarray(self.arrays["label"][img, y:y + c, x:x + c])
         if self.train:
-            a, b, m = augment(a, b, m, rng)
+            a, b, m = augment(a, b, m, rng, self.robust_aug)
         return {
             "a": normalize(a),
             "b": normalize(b),

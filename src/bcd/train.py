@@ -1,6 +1,8 @@
 """Train a change-detection model on LEVIR-CD.
 
-Selects the checkpoint with the best F1 on the official validation split.
+Selects the checkpoint with the best F1 on the official validation split (at --threshold). With --val-extra,
+the extra validation sets (e.g. the degraded copies from scripts/robustness.py) are scored every epoch too, and
+the checkpoint with the best MEAN F1 over the clean and extra val sets is kept.
 The test split is never touched here; use bcd.evaluate for that.
 
     uv run python -m bcd.train --model siamese_unet --epochs 40 --out runs/siamese_unet
@@ -21,7 +23,7 @@ import torch
 from torch.utils.data import DataLoader, Subset
 
 from . import pretrained, tracking
-from .data import LevirCD
+from .data import LevirCD, RobustAug
 from .engine import BCEDiceLoss, evaluate, pick_device, rng_state, save_checkpoint, seed_everything, set_rng_state
 from .models import build_model, count_parameters
 
@@ -57,6 +59,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--tag", action="append", default=[], metavar="NAME[=VALUE]",
                     help="extra MLflow tag for a new run, e.g. --tag probe (repeatable)")
     ap.add_argument("--limit-images", type=int, default=0, help="debug: use only the first N train/val images")
+    ap.add_argument("--robust-aug", action="store_true",
+                    help="replace the photometric jitter with bcd.data.RobustAug (photometric + blur)")
+    ap.add_argument("--val-extra", action="append", default=[], metavar="NAME=ROOT",
+                    help="extra val set scored every epoch; best.pt = best mean F1 over clean + extras (repeatable)")
     return ap.parse_args(argv)
 
 
@@ -80,15 +86,19 @@ def main(argv: list[str] | None = None) -> int:
     device = pick_device(args.device)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    train_ds = LevirCD(args.data, "train", train=True, crop=args.crop, seed=args.seed)
-    val_ds = LevirCD(args.data, "val", train=False, crop=args.crop)
-    train_set, val_set = train_ds, val_ds
+    robust = RobustAug() if args.robust_aug else None
+    train_ds = LevirCD(args.data, "train", train=True, crop=args.crop, seed=args.seed, robust_aug=robust)
+    val_roots = {"clean": args.data, **dict(v.split("=", 1) for v in args.val_extra)}
+    loader_kw = {"num_workers": args.workers, "persistent_workers": False}
+    val_loaders = {}
+    train_set = train_ds
     if args.limit_images:
         train_set = Subset(train_ds, range(args.limit_images * train_ds.samples_per_image))
-        val_set = Subset(val_ds, range(args.limit_images * val_ds.tiles_per_image))
-
-    loader_kw = {"num_workers": args.workers, "persistent_workers": False}
-    val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, **loader_kw)
+    for name, root in val_roots.items():
+        vds = LevirCD(root, "val", train=False, crop=args.crop)
+        vset = Subset(vds, range(args.limit_images * vds.tiles_per_image)) if args.limit_images else vds
+        val_loaders[name] = DataLoader(vset, batch_size=args.batch_size, shuffle=False, **loader_kw)
+    val_set = val_loaders["clean"].dataset
 
     model_kwargs: dict = {}
     model = build_model(args.model, **model_kwargs)
@@ -114,6 +124,10 @@ def main(argv: list[str] | None = None) -> int:
         "pretrained_encoder_sha256": pretrained_sha,
         "train_samples_per_epoch": len(train_set),
         "val_tiles": len(val_set),
+        "val_sets": {k: str(v) for k, v in val_roots.items()},
+        "checkpoint_rule": ("max val F1 at --threshold" if len(val_roots) == 1 else
+                            "max mean val F1 at --threshold over: " + ", ".join(val_roots)),
+        "robust_aug": robust.as_dict() if robust else None,
         "git_commit": git_commit(),
         "torch": torch.__version__,
         "python": platform.python_version(),
@@ -126,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                                                        tags=parse_tags(args.tag))
     try:
         return _train_loop(args, config, model, model_kwargs, criterion, optimizer, scheduler,
-                           train_ds, train_set, val_loader, device, run_id)
+                           train_ds, train_set, val_loaders, device, run_id)
     except BaseException as exc:
         if run_id:
             tracking.end_run(run_id, "KILLED" if isinstance(exc, KeyboardInterrupt) else "FAILED", args.tracking_uri)
@@ -134,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _train_loop(args, config, model, model_kwargs, criterion, optimizer, scheduler,
-                train_ds, train_set, val_loader, device, run_id) -> int:
+                train_ds, train_set, val_loaders, device, run_id) -> int:
     loader_kw = {"num_workers": args.workers, "persistent_workers": False}
     best_f1, start_epoch, log_path = -1.0, 0, args.out / "metrics.jsonl"
     last_path = args.out / "last.pt"
@@ -172,20 +186,26 @@ def _train_loop(args, config, model, model_kwargs, criterion, optimizer, schedul
             n += a.shape[0]
         train_time = time.time() - t0
 
-        val = evaluate(model, val_loader, device, args.threshold).as_dict()
+        vals = {name: evaluate(model, loader, device, args.threshold).as_dict() for name, loader in val_loaders.items()}
+        val = vals["clean"]
+        select = sum(v["f1"] for v in vals.values()) / len(vals)
         record = {"epoch": epoch + 1, "train_loss": total / max(n, 1), "train_seconds": round(train_time, 1),
                   "lr": scheduler.get_last_lr()[0], **{f"val_{k}": v for k, v in val.items()}}
+        if len(vals) > 1:
+            record.update({f"val_{name}_f1": v["f1"] for name, v in vals.items() if name != "clean"})
+            record["val_mean_f1"] = select
         with log_path.open("a") as f:
             f.write(json.dumps(record) + "\n")
         if run_id:
             tracking.log_metrics(run_id, tracking.epoch_metrics(record), step=epoch + 1, uri=args.tracking_uri)
         print(f"epoch {epoch + 1:3d}/{args.epochs}  loss {record['train_loss']:.4f}  "
               f"val F1 {val['f1']:.4f}  IoU {val['iou']:.4f}  P {val['precision']:.4f}  R {val['recall']:.4f}  "
-              f"({train_time:.0f}s)", flush=True)
+              + (f"  mean F1 {select:.4f} " + " ".join(f"{k} {v['f1']:.3f}" for k, v in vals.items() if k != "clean")
+                 if len(vals) > 1 else "") + f"  ({train_time:.0f}s)", flush=True)
 
-        extra = {"epoch": epoch + 1, "val": val, "config": config}
-        if val["f1"] > best_f1:
-            best_f1 = val["f1"]
+        extra = {"epoch": epoch + 1, "val": val, "val_sets": vals, "config": config}
+        if select > best_f1:
+            best_f1 = select
             save_checkpoint(args.out / "best.pt", model, args.model, model_kwargs, extra)
         save_checkpoint(last_path, model, args.model, model_kwargs,
                         {**extra, "best_f1": best_f1, "optimizer": optimizer.state_dict(),
