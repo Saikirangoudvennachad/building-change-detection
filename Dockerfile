@@ -21,6 +21,10 @@ RUN uv pip install --python /opt/venv/bin/python --no-deps . \
  && find /opt/venv -name '__pycache__' -prune -exec rm -rf {} +
 
 FROM ${PYTHON_IMAGE}
+# rasterio's manylinux wheel bundles GDAL but links the system libexpat, which the slim image lacks.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libexpat1 \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 app && mkdir -p /models /var/log/bcd && chown app /var/log/bcd
 COPY --from=build /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \
