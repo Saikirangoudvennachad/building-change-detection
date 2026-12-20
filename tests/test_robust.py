@@ -68,3 +68,26 @@ def test_threshold_metrics_multi_set():
     assert m["threshold"] == 0.31
     assert abs(m["final_val_mean_f1"] - 0.7) < 1e-12
     assert m["final_val_blur_f1"] == 0.6 and m["final_val_LEVIR-CD_f1"] == 0.8
+
+
+def test_pointscore_protocol():
+    from shapely.geometry import box as sbox
+
+    from bcd.pointscore import Counts, score_box
+    bounds = (0, 0, 100, 100)
+    pts = [(10, 10, True), (20, 10, True), (50, 50, True), (80, 80, False), (150, 50, True)]  # last: outside
+    polys = [sbox(5, 5, 25, 15),        # two sure points -> correct, 2 houses
+             sbox(75, 75, 85, 85),      # only an unsure point -> left out of precision
+             sbox(60, 20, 70, 30),      # empty -> wrong
+             sbox(45, 45, 130, 55)]     # centroid (87.5, 50) inside, contains (50, 50) -> correct
+    c = score_box(bounds, pts, polys)
+    assert (c.sure_points, c.unsure_points, c.found) == (3, 1, 3)
+    assert (c.polygons_in_box, c.unsure_only, c.correct, c.points_in_correct) == (4, 1, 2, 3)
+    m = c.metrics()
+    assert m["recall"] == 1.0 and abs(m["precision"] - 2 / 3) < 1e-12 and m["houses_per_correct_polygon"] == 1.5
+    # a polygon whose centroid is outside the box still finds a point but is not counted for precision
+    c2 = score_box(bounds, [(98, 50, True)], [sbox(95, 40, 200, 60)])
+    assert c2.found == 1 and c2.polygons_in_box == 0 and c2.metrics()["precision"] is None
+    pooled = (c + c2).metrics()
+    assert pooled["sure_points"] == 4 and pooled["found"] == 4
+    assert Counts().metrics()["f1"] is None

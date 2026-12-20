@@ -1,0 +1,304 @@
+{
+  "rule": "4 x 4 grid of 500 px (250 m) boxes per area, centred; change score = mean |z_after - z_before| of area-standardised luma; eligible = score >= area median; 2 per area by random.Random(42).sample over sorted eligible ids, areas in order celina_tx, iowa_colony_tx",
+  "seed": 42,
+  "boxes": [
+    {
+      "id": "celina_tx_r1c0",
+      "area": "celina_tx",
+      "crs": "EPSG:26914",
+      "window_px": [
+        24,
+        524,
+        500,
+        500
+      ],
+      "bounds": [
+        704316.0,
+        3686805.0,
+        704566.0,
+        3687055.0
+      ],
+      "bounds_lonlat": [
+        -96.805566,
+        33.300948,
+        -96.802826,
+        33.303249
+      ],
+      "change_score": 1.2074,
+      "years": [
+        2018,
+        2022
+      ]
+    },
+    {
+      "id": "celina_tx_r1c1",
+      "area": "celina_tx",
+      "crs": "EPSG:26914",
+      "window_px": [
+        524,
+        524,
+        500,
+        500
+      ],
+      "bounds": [
+        704566.0,
+        3686805.0,
+        704816.0,
+        3687055.0
+      ],
+      "bounds_lonlat": [
+        -96.802883,
+        33.300901,
+        -96.800143,
+        33.303202
+      ],
+      "change_score": 1.1726,
+      "years": [
+        2018,
+        2022
+      ]
+    },
+    {
+      "id": "iowa_colony_tx_r1c0",
+      "area": "iowa_colony_tx",
+      "crs": "EPSG:26915",
+      "window_px": [
+        24,
+        524,
+        500,
+        500
+      ],
+      "bounds": [
+        268190.0,
+        3264991.0,
+        268440.0,
+        3265241.0
+      ],
+      "bounds_lonlat": [
+        -95.39111,
+        29.493009,
+        -95.38848,
+        29.49531
+      ],
+      "change_score": 1.1502,
+      "years": [
+        2018,
+        2022
+      ]
+    },
+    {
+      "id": "iowa_colony_tx_r2c0",
+      "area": "iowa_colony_tx",
+      "crs": "EPSG:26915",
+      "window_px": [
+        24,
+        1024,
+        500,
+        500
+      ],
+      "bounds": [
+        268190.0,
+        3264741.0,
+        268440.0,
+        3264991.0
+      ],
+      "bounds_lonlat": [
+        -95.391057,
+        29.490755,
+        -95.388427,
+        29.493055
+      ],
+      "change_score": 1.1712,
+      "years": [
+        2018,
+        2022
+      ]
+    }
+  ],
+  "areas": {
+    "celina_tx": {
+      "crs": "EPSG:26914",
+      "pixel_size_m": 0.5,
+      "size_px": 2048,
+      "transform": [
+        0.5,
+        0.0,
+        704304.0,
+        0.0,
+        -0.5,
+        3687317.0
+      ],
+      "source": {
+        "area": "celina_tx",
+        "centre_lonlat": [
+          -96.8002,
+          33.3009
+        ],
+        "crs": "EPSG:26914",
+        "pixel_size_m": 0.5,
+        "size_px": 2048,
+        "resampling": "bilinear, bands 1-3, onto the grid above",
+        "bounds_lonlat": [
+          -96.80581,
+          33.296189,
+          -96.794587,
+          33.305613
+        ],
+        "stac_api": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+        "collection": "naip",
+        "years": {
+          "before": {
+            "year": 2018,
+            "items": [
+              {
+                "id": "tx_m_3309642_se_14_060_20181126_20190301",
+                "datetime": "2018-11-26T00:00:00Z",
+                "gsd": 0.6
+              }
+            ]
+          },
+          "after": {
+            "year": 2022,
+            "items": [
+              {
+                "id": "tx_m_3309642_se_14_060_20220704",
+                "datetime": "2022-07-04T16:00:00Z",
+                "gsd": 0.6
+              }
+            ]
+          }
+        }
+      },
+      "change_scores": {
+        "celina_tx_r0c0": 0.608,
+        "celina_tx_r0c1": 0.7274,
+        "celina_tx_r0c2": 0.5615,
+        "celina_tx_r0c3": 0.9694,
+        "celina_tx_r1c0": 1.2074,
+        "celina_tx_r1c1": 1.1726,
+        "celina_tx_r1c2": 0.8899,
+        "celina_tx_r1c3": 1.2319,
+        "celina_tx_r2c0": 1.0773,
+        "celina_tx_r2c1": 0.9788,
+        "celina_tx_r2c2": 0.8506,
+        "celina_tx_r2c3": 1.0321,
+        "celina_tx_r3c0": 1.6496,
+        "celina_tx_r3c1": 1.2194,
+        "celina_tx_r3c2": 0.8276,
+        "celina_tx_r3c3": 1.1381
+      },
+      "median_score": 1.0054,
+      "eligible": [
+        "celina_tx_r1c0",
+        "celina_tx_r1c1",
+        "celina_tx_r1c3",
+        "celina_tx_r2c0",
+        "celina_tx_r2c3",
+        "celina_tx_r3c0",
+        "celina_tx_r3c1",
+        "celina_tx_r3c3"
+      ],
+      "chosen": [
+        "celina_tx_r1c0",
+        "celina_tx_r1c1"
+      ]
+    },
+    "iowa_colony_tx": {
+      "crs": "EPSG:26915",
+      "pixel_size_m": 0.5,
+      "size_px": 2048,
+      "transform": [
+        0.5,
+        0.0,
+        268178.0,
+        0.0,
+        -0.5,
+        3265503.0
+      ],
+      "source": {
+        "area": "iowa_colony_tx",
+        "centre_lonlat": [
+          -95.3859,
+          29.4931
+        ],
+        "crs": "EPSG:26915",
+        "pixel_size_m": 0.5,
+        "size_px": 2048,
+        "resampling": "bilinear, bands 1-3, onto the grid above",
+        "bounds_lonlat": [
+          -95.391289,
+          29.48839,
+          -95.380518,
+          29.497813
+        ],
+        "stac_api": "https://planetarycomputer.microsoft.com/api/stac/v1/search",
+        "collection": "naip",
+        "years": {
+          "before": {
+            "year": 2018,
+            "items": [
+              {
+                "id": "tx_m_2909529_se_15_060_20181210_20190428",
+                "datetime": "2018-12-10T00:00:00Z",
+                "gsd": 0.6
+              },
+              {
+                "id": "tx_m_2909537_ne_15_060_20181210_20190503",
+                "datetime": "2018-12-10T00:00:00Z",
+                "gsd": 0.6
+              }
+            ]
+          },
+          "after": {
+            "year": 2022,
+            "items": [
+              {
+                "id": "tx_m_2909529_se_15_060_20220914",
+                "datetime": "2022-09-14T16:00:00Z",
+                "gsd": 0.6
+              },
+              {
+                "id": "tx_m_2909537_ne_15_060_20220914",
+                "datetime": "2022-09-14T16:00:00Z",
+                "gsd": 0.6
+              }
+            ]
+          }
+        }
+      },
+      "change_scores": {
+        "iowa_colony_tx_r0c0": 1.1037,
+        "iowa_colony_tx_r0c1": 0.9404,
+        "iowa_colony_tx_r0c2": 1.5293,
+        "iowa_colony_tx_r0c3": 1.1137,
+        "iowa_colony_tx_r1c0": 1.1502,
+        "iowa_colony_tx_r1c1": 1.3454,
+        "iowa_colony_tx_r1c2": 1.5706,
+        "iowa_colony_tx_r1c3": 0.8793,
+        "iowa_colony_tx_r2c0": 1.1712,
+        "iowa_colony_tx_r2c1": 1.2672,
+        "iowa_colony_tx_r2c2": 1.5426,
+        "iowa_colony_tx_r2c3": 1.1282,
+        "iowa_colony_tx_r3c0": 1.0183,
+        "iowa_colony_tx_r3c1": 0.9088,
+        "iowa_colony_tx_r3c2": 0.8153,
+        "iowa_colony_tx_r3c3": 1.0783
+      },
+      "median_score": 1.121,
+      "eligible": [
+        "iowa_colony_tx_r0c2",
+        "iowa_colony_tx_r1c0",
+        "iowa_colony_tx_r1c1",
+        "iowa_colony_tx_r1c2",
+        "iowa_colony_tx_r2c0",
+        "iowa_colony_tx_r2c1",
+        "iowa_colony_tx_r2c2",
+        "iowa_colony_tx_r2c3"
+      ],
+      "chosen": [
+        "iowa_colony_tx_r1c0",
+        "iowa_colony_tx_r2c0"
+      ]
+    }
+  }
+}

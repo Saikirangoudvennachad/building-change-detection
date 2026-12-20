@@ -72,11 +72,13 @@ def read_mosaic(feats: list[dict], token: str, crs, transform, n: int, resamplin
     return out
 
 
-def fetch(names: list[str], res: float, n_px: int, resampling: str = "bilinear", raw: Path | None = None) -> None:
+def fetch(names: list[str], res: float, n_px: int, resampling: str = "bilinear", raw: Path | None = None,
+          areas: dict | None = None) -> None:
     raw = raw or RAW
+    areas = areas or AREAS
     token = httpx.get(SAS, timeout=60).raise_for_status().json()["token"]
     for name in names:
-        a = AREAS[name]
+        a = areas[name]
         half_deg = (n_px * res / 2 + 100) / 111_000  # search box: the area plus a 100 m margin
         bbox = [a["lon"] - half_deg / np.cos(np.radians(a["lat"])), a["lat"] - half_deg,
                 a["lon"] + half_deg / np.cos(np.radians(a["lat"])), a["lat"] + half_deg]
