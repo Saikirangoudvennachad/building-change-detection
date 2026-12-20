@@ -88,9 +88,15 @@ and setting was chosen on the validation split, and the test split was scored on
 | [GeoTIFF input](docs/geotiff.md) | `bcd detect`, map coordinates and areas, input checks, memory use |
 | [NAIP demo](docs/demo/README.md) | Three Texas areas, 2018 → 2022: what the models got right and wrong |
 | [NAIP diagnosis](docs/naip-diagnosis.md) | Why the U-Net misses new houses on NAIP: colour/contrast and blur, tested without retraining |
+| [Decision log](docs/decisions.md) | Key decisions across all phases: options, choice, reason, how it was checked |
+| [OSM check](docs/osm-check.md) | Whether OpenStreetMap history can score the NAIP areas: not yet, coverage is too thin |
 | [Data and license](docs/data-and-license.md) | Dataset and weight terms, what is not published, third-party code, citation |
 
 Every number on these pages comes from a real run, and each page ends with the commands that reproduce it.
+
+Built with [Claude Code](https://claude.com/claude-code) as the coding assistant. The developer designed the
+phases, set the evaluation and licensing rules, reviewed every result, and made the calls recorded in the
+[decision log](docs/decisions.md).
 
 ## License and data
 
