@@ -101,3 +101,119 @@ For each model, area and setting: the **share of predicted polygons that touch n
   building that OSM hasn't mapped, or one demolished before the OSM snapshot. A touching polygon can still be
   wrong: it may cover an existing (unchanged) building, a garden next to a house, or be far too large.
 - **OSM gives no recall here**, as decided after the [OSM check](osm-check.md).
+
+## 5. Results: the robust U-Net (added after training)
+
+**Training:** 40 epochs, 3.05 h on the M4 GPU (sum of `train_seconds` in `metrics.jsonl`), on AC power, run from
+commit `77d87b3`.
+- **Checkpoint:** epoch 34 by the rule above (mean val F1 at 0.5 = 0.8111: clean 0.8447, colour 0.808, blur
+  0.817, both 0.774). The mean stayed between 0.80 and 0.81 over the last 10 epochs.
+- **Threshold:** 0.31 (mean val F1 0.8137: clean 0.8472, colour 0.8109, blur 0.8185, both 0.7782).
+- **INT8 static:** 2.08 MB. Its threshold by the same rule is 0.29 (mean val F1 0.8130).
+
+**Test, scored once** (PyTorch, F1 / IoU / precision / recall):
+
+| Model | Threshold (val) | Clean | Colour | Blur | Both |
+|---|---|---|---|---|---|
+| Siamese U-Net (Phase 1) | 0.45 | **0.8660** / 0.7636 / 0.8774 / 0.8548 | 0.6578 / 0.4901 / 0.8548 / 0.5346 | 0.3672 / 0.2249 / 0.9247 / 0.2291 | 0.0083 / 0.0042 / 0.5355 / 0.0042 |
+| SegFormer-B0 (Phase 2) | 0.42 | 0.8573 / 0.7502 / 0.8565 / 0.8581 | **0.8131** / 0.6850 / 0.8143 / 0.8118 | 0.7936 / 0.6578 / 0.8152 / 0.7730 | 0.5875 / 0.4160 / 0.7374 / 0.4883 |
+| Robust U-Net | 0.31 | 0.8426 / 0.7280 / 0.8474 / 0.8378 | 0.8005 / 0.6673 / 0.7922 / 0.8089 | **0.8224** / 0.6984 / 0.8263 / 0.8186 | **0.7862** / 0.6477 / 0.8047 / 0.7685 |
+
+INT8 static, clean test, scored once: **0.8423** (IoU 0.7276; Phase 1 U-Net INT8: 0.8662).
+
+**What it shows:**
+- **The trade:** the robust U-Net gives up 0.023 clean test F1 (0.8660 → 0.8426). In return, "both" goes from
+  0.0083 to 0.7862, which is 0.20 above SegFormer.
+- **Colour:** it is slightly below SegFormer (0.8005 vs 0.8131). The augmentation has no histogram matching, and
+  this column tests exactly that.
+- **Blur:** it beats SegFormer (0.8224 vs 0.7936). But a Gaussian blur at σ = 1.5 lies inside the training
+  augmentation, so this column is partly in-distribution for it (section 2).
+- **Histogram matching (step 1):** it is opt-in, not the default. On the Phase 1 U-Net it moved clean val F1 from
+  0.8721 to 0.8054, a change of 0.0667, far over the 0.002 limit (`exports/robustness/histmatch_val.json`).
+
+## 6. Results on NAIP, with the OSM precision proxy (added after training)
+
+All three models are INT8 static at their own val-selected thresholds (U-Net 0.42, robust U-Net 0.29, SegFormer
+0.27). They were run on the three NAIP demo areas, without and with `--match-histogram`. Nothing was tuned on
+these images. There are no labels, so none of this is a score.
+
+- **Off OSM:** the share of polygons that touch no current OSM building (2 m buffer, Overpass snapshot of
+  2026-12-20; section 4).
+- **On 2018 OSM:** polygons touching a building that was already in OSM at the before date. These are likely
+  alarms on unchanged buildings. The column means something only where OSM was mapped in 2018: Manor had 186
+  buildings then, Hutto 0 and Princeton 2.
+
+| Area | Model | Polygons | Off OSM | On 2018 OSM | Median area | Polygons, matched | Off OSM, matched | On 2018 OSM, matched |
+|---|---|---|---|---|---|---|---|---|
+| Hutto | U-Net (Phase 1) | 0 | — | 0 | — | 170 | 1.2% | 0 |
+| Hutto | Robust U-Net | 332 | 0.6% | 0 | 300 m² | 399 | 0.3% | 0 |
+| Hutto | SegFormer-B0 | 148 | 0.0% | 0 | 575 m² | 147 | 0.7% | 0 |
+| Manor | U-Net (Phase 1) | 5 | 0.0% | 5 | 151 m² | 32 | 6.2% | 8 |
+| Manor | Robust U-Net | 66 | 6.1% | 3 | 394 m² | 92 | 7.6% | 3 |
+| Manor | SegFormer-B0 | 18 | 16.7% | 2 | 660 m² | 29 | 13.8% | 2 |
+| Princeton | U-Net (Phase 1) | 0 | — | 0 | — | 97 | 1.0% | 0 |
+| Princeton | Robust U-Net | 416 | 0.5% | 0 | 296 m² | 428 | 0.7% | 0 |
+| Princeton | SegFormer-B0 | 227 | 0.0% | 0 | 518 m² | 246 | 0.4% | 0 |
+
+The OSM buildings now: Hutto 794, Manor 325, Princeton 698.
+
+**Reading the proxy:**
+- In Hutto and Princeton almost every polygon of every model touches an OSM building, because both areas are now
+  mapped densely. The proxy says the models are not marking empty land. It cannot tell a good outline from a bad
+  one, nor a found house from a missed one.
+- In Manor it separates more. All 5 of the Phase 1 U-Net's plain polygons touch buildings already mapped in 2018:
+  these are the false alarms on old houses that the [NAIP demo](demo/README.md) describes.
+
+![Princeton: each model, without (top) and with (bottom) histogram matching](robustness/naip_princeton_tx.jpg)
+
+![Hutto](robustness/naip_hutto_tx.jpg)
+
+![Manor](robustness/naip_manor_tx.jpg)
+
+Close-up of Princeton at full resolution, 350 m × 350 m: the robust U-Net (left) and SegFormer (right).
+
+![Princeton close-up: robust U-Net vs SegFormer](robustness/princeton_zoom.jpg)
+
+**What the robust U-Net finds, by eye:**
+- **Princeton and Hutto:** it covers the same rows of new houses as SegFormer, with no extra polygons on cleared
+  lots, roads or the big-box store. Where SegFormer merges neighbours into row segments, it usually draws one
+  outline per house: the median polygon is about 300 m², against 520–575 m² for SegFormer, and a house is about
+  200 m². Like SegFormer, it still misses many dark-roofed houses, and the Hutto rows that were still under
+  construction in June 2022.
+- **Manor:** it marks most of the new apartment block in the north and parts of the new school in the north-west.
+  Both were fields in 2018. SegFormer marked only a few small pieces of these, and the Phase 1 U-Net almost
+  nothing. Three of its polygons touch buildings already mapped in 2018. Its 4 polygons off OSM are small
+  (68–435 m²), and one of them is on the new school.
+- **Histogram matching on the robust U-Net:** it adds 12–67 polygons, and the median polygon gets smaller
+  (300 → 293, 394 → 269, 296 → 285 m²). Total area stays within 1%. The robust model does not need the option.
+- **Phase 1 U-Net with matching:** it reaches 97–170 polygons, still well under the robust U-Net's 332–416, and
+  they are scattered single houses.
+
+**Not shown:**
+- **Recall and precision on NAIP:** there are no labels.
+- **How it does elsewhere:** the robust U-Net was not checked on any area other than these three.
+- **The cost on LEVIR-like imagery:** 0.023 clean F1, as above. A user with LEVIR-like imagery would still pick
+  the Phase 1 U-Net.
+
+## Reproduce
+
+```bash
+uv run python scripts/robustness.py histmatch-val                     # step 1 rule
+uv run python scripts/robustness.py build                             # data/LEVIR-CD-degraded/{colour,blur,both}
+uv run python scripts/robustness.py score --checkpoint runs/siamese_unet/best.pt --kinds colour blur both
+uv run python scripts/robustness.py score --checkpoint runs/segformer_b0/best.pt --kinds colour blur both
+# robust U-Net: train (command in section 2), then
+uv run python -m bcd.select_threshold --checkpoint runs/siamese_unet_robust/best.pt \
+    --data data/LEVIR-CD data/LEVIR-CD-degraded/colour data/LEVIR-CD-degraded/blur data/LEVIR-CD-degraded/both
+uv run python scripts/robustness.py score --checkpoint runs/siamese_unet_robust/best.pt --kinds clean colour blur both
+uv run python -m bcd.onnx_export --checkpoint runs/siamese_unet_robust/best.pt --out exports/siamese_unet_robust/fp32
+uv run python -m bcd.quantize --fp32 exports/siamese_unet_robust/fp32 --mode static --out exports/siamese_unet_robust/int8_static
+uv run python -m bcd.select_threshold --checkpoint exports/siamese_unet_robust/int8_static/model.onnx --device cpu \
+    --no-mlflow --data data/LEVIR-CD data/LEVIR-CD-degraded/colour data/LEVIR-CD-degraded/blur data/LEVIR-CD-degraded/both
+uv run python -m bcd.evaluate --checkpoint exports/siamese_unet_robust/int8_static/model.onnx --device cpu \
+    --no-mlflow --out exports/siamese_unet_robust/int8_static/eval_test.json
+uv run python scripts/robustness.py table                             # section 5 table
+uv run python scripts/naip_compare.py run                             # section 6 (needs scripts/osm_check.py fetch)
+uv run python scripts/naip_compare.py figures
+uv run python scripts/naip_compare.py hero                            # README image and close-up
+```

@@ -5,11 +5,13 @@
 
 Finds buildings that appeared between two aerial or satellite images of the same place, and returns them as map polygons.
 
-![NAIP 2018, NAIP 2022, U-Net output, SegFormer output, Princeton TX](docs/demo/princeton_tx/before_after_detected.jpg)
+![NAIP 2018, NAIP 2022, then the polygons of the Phase 1 U-Net, the robust U-Net and SegFormer-B0, Princeton TX](docs/robustness/princeton_hero.jpg)
 
-*Princeton, Texas, 1 km². Left to right: NAIP 2018, NAIP 2022, the U-Net's polygons (none), SegFormer-B0's
-polygons (227). On this imagery, which neither model was trained on, the U-Net misses the new houses and SegFormer
-finds most of them; see the [NAIP demo](docs/demo/README.md). NAIP imagery: USDA, public domain.*
+*Princeton, Texas, 1 km². Left to right: NAIP 2018, NAIP 2022, then each model's polygons on the 2022 image:
+the Phase 1 U-Net (0), the robust U-Net (416) and SegFormer-B0 (227). None of them was trained on NAIP. The
+Phase 1 U-Net wins on the LEVIR-CD benchmark but finds nothing here. The robust U-Net, retrained once with colour
+and blur augmentation, finds the new houses, mostly one outline per house
+([robustness](docs/robustness.md)). NAIP imagery: USDA, public domain.*
 
 ## What it does
 
@@ -49,8 +51,9 @@ uv run python -m bcd.select_threshold --checkpoint exports/siamese_unet/int8_sta
 uv run bcd detect before.tif after.tif -o changes.geojson --mask-out mask.tif
 ```
 
-`changes.geojson` opens in [geojson.io](https://geojson.io) or QGIS. For a model that did better on the NAIP
-demo imagery, train SegFormer-B0 too (see [Phase 2](docs/phase2.md#reproduce)) and pass `--model`.
+`changes.geojson` opens in [geojson.io](https://geojson.io) or QGIS. For imagery unlike LEVIR-CD, such as NAIP,
+train the robust U-Net instead: add `--robust-aug` to step 1 (full commands in
+[robustness](docs/robustness.md#reproduce)), and pass its export with `--model`.
 Remove `caffeinate -i` when not on macOS.
 
 ## Results
@@ -58,14 +61,27 @@ Remove `caffeinate -i` when not on macOS.
 These figures are on the LEVIR-CD test split, 128 image pairs of 1024 × 1024 pixels at 0.5 m. Every threshold
 and setting was chosen on the validation split, and the test split was scored once per final setting.
 
-| | Siamese U-Net | SegFormer-B0 |
-|---|---|---|
-| Parameters | 1.94 M | 3.71 M (ImageNet encoder) |
-| Test F1 / IoU, PyTorch | **0.8660** / 0.7636 | 0.8573 / 0.7502 |
-| ONNX file, FP32 → INT8 static | 7.87 → **2.08 MB** | 15.75 → 4.16 MB |
-| Test F1, INT8 static | 0.8662 | 0.8523 |
-| CPU time per 1024 × 1024 pair, INT8 static (M4, 4 threads, median) | **275 ms** | 489 ms |
-| Building-level F1 at IoU ≥ 0.5: raw mask → cleaned polygons (INT8 static) | 0.695 → **0.776** | — |
+The degraded columns use the same test pairs and labels, changed to look like NAIP: colour histogram-matched to
+NAIP, Gaussian blur σ = 1.5 px, or both. The parameters were fixed from NAIP statistics before any retraining
+([robustness](docs/robustness.md)).
+
+| Model | Parameters | Test F1, clean | Colour | Blur | Both | INT8 static: file, clean test F1 |
+|---|---|---|---|---|---|---|
+| Siamese U-Net (Phase 1) | 1.94 M | **0.8660** | 0.6578 | 0.3672 | 0.0083 | **2.08 MB**, 0.8662 |
+| SegFormer-B0 (Phase 2) | 3.71 M (ImageNet encoder) | 0.8573 | **0.8131** | 0.7936 | 0.5875 | 4.16 MB, 0.8523 |
+| Robust U-Net (one retrain) | 1.94 M | 0.8426 | 0.8005 | **0.8224** | **0.7862** | **2.08 MB**, 0.8423 |
+
+The clean-test IoUs are 0.7636, 0.7502 and 0.7280. The Phase 1 U-Net INT8 file was 7.87 MB as FP32, and
+SegFormer's was 15.75 MB.
+
+- **The benchmark winner fails on NAIP:** the Phase 1 U-Net has the best clean score, and it drops to 0.0083
+  when the imagery looks like NAIP. The robust U-Net, the same network trained once with colour and blur
+  augmentation, gives up 0.023 clean F1 and keeps 0.79 on "both". The blur column is partly in-distribution for
+  it, because its augmentation includes Gaussian blur.
+- **Speed:** a 1024 × 1024 pair takes 275 ms with the Phase 1 U-Net and 489 ms with SegFormer (INT8 static, M4,
+  4 threads, median). The robust U-Net has the same architecture but was not timed.
+- **Building-level F1 at IoU ≥ 0.5** (Phase 1 U-Net, INT8 static): 0.695 for the raw mask, 0.776 after cleanup
+  into polygons.
 
 - **U-Net vs SegFormer:** the U-Net's lead in test F1 is 0.0086. Its paired-bootstrap 95% interval is
   [0.0036, 0.0133].
@@ -74,8 +90,14 @@ and setting was chosen on the validation split, and the test split was scored on
 - **Service:** the Docker/Kubernetes service returned the same masks as the C++ program on all 128 test pairs.
   It dropped 0 of 143 requests during 3 rolling restarts and served 2.4 pairs/s on a 4-vCPU VM
   ([Phase 4](docs/phase4.md)).
-- **New imagery:** on the [NAIP demo](docs/demo/README.md), with no ground truth and so no score, the U-Net found
-  almost nothing, and SegFormer found most new houses but merged neighbouring ones.
+- **New imagery:** the three [NAIP demo](docs/demo/README.md) areas have no ground truth, so there is no score.
+  - The Phase 1 U-Net found 0, 5 and 0 polygons.
+  - SegFormer found 148, 18 and 227, but merged neighbouring houses.
+  - The robust U-Net found 332, 66 and 416, mostly one per house.
+  - Under 1% of the robust U-Net's polygons in Hutto and Princeton, and 6% in Manor, touch no building in
+    today's OpenStreetMap. That is a precision proxy only; see [robustness](docs/robustness.md#6-results-on-naip-with-the-osm-precision-proxy-added-after-training).
+  - Histogram matching is available as `--match-histogram` but is off by default: on the Phase 1 U-Net it cost
+    0.067 clean val F1.
 
 ## Details
 
@@ -88,6 +110,7 @@ and setting was chosen on the validation split, and the test split was scored on
 | [GeoTIFF input](docs/geotiff.md) | `bcd detect`, map coordinates and areas, input checks, memory use |
 | [NAIP demo](docs/demo/README.md) | Three Texas areas, 2018 → 2022: what the models got right and wrong |
 | [NAIP diagnosis](docs/naip-diagnosis.md) | Why the U-Net misses new houses on NAIP: colour/contrast and blur, tested without retraining |
+| [Robustness](docs/robustness.md) | Degraded LEVIR-CD benchmark, the robust U-Net retrain, NAIP results with the OSM precision proxy |
 | [Decision log](docs/decisions.md) | Key decisions across all phases: options, choice, reason, how it was checked |
 | [OSM check](docs/osm-check.md) | Whether OpenStreetMap history can score the NAIP areas: not yet, coverage is too thin |
 | [Data and license](docs/data-and-license.md) | Dataset and weight terms, what is not published, third-party code, citation |

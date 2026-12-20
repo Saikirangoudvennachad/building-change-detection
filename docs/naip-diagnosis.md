@@ -1,6 +1,12 @@
 # Why the U-Net misses the new houses on NAIP
 
-[README](../README.md) · [NAIP demo](demo/README.md) · [GeoTIFF input](geotiff.md) · [OSM check](osm-check.md) · [Decision log](decisions.md)
+[README](../README.md) · [NAIP demo](demo/README.md) · [GeoTIFF input](geotiff.md) · [OSM check](osm-check.md) · [Robustness](robustness.md) · [Decision log](decisions.md)
+
+> **Follow-up ([robustness benchmark](robustness.md)):** the two causes found here were turned into labelled
+> degraded copies of LEVIR-CD val and test, and the U-Net was retrained once with augmentation for them. On test
+> with colour plus blur, F1 went from 0.0083 (Phase 1 U-Net) to 0.7862 (robust U-Net). The cost is 0.023 on clean
+> test F1. On NAIP, the robust U-Net finds 332, 66 and 416 polygons in Hutto, Manor and Princeton. Histogram matching
+> is available as `--match-histogram` but is off by default: it cost the Phase 1 U-Net 0.067 clean val F1.
 
 On the [NAIP demo](demo/README.md), the U-Net INT8 static model returned 0, 5 and 0 polygons where hundreds of
 houses were built. This page tests explanations for that **without retraining anything**. Nothing here is a
@@ -197,6 +203,14 @@ is very sensitive to.
 - **No fix is chosen here:** nothing was tuned. Using histogram matching or native resolution as a permanent
   preprocessing step would be a choice, and it needs to be made on separate dev areas and checked on report
   areas. Labels for such areas are not yet available ([OSM check](osm-check.md)).
+
+## What happened next
+
+The fix was made in two parts, both in [robustness.md](robustness.md):
+- an inference-time option, `--match-histogram`, off by default;
+- one retrain of the U-Net with photometric and blur augmentation, chosen on clean plus degraded val.
+
+The "no fix is chosen here" point above was written before those steps.
 
 ## Reproduce
 

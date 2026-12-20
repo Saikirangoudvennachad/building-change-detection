@@ -58,3 +58,13 @@ def test_train_with_extra_val_sets_and_mean_threshold(fake_levir: Path, tmp_path
     assert t["criterion"].startswith("max mean F1") and len(t["val_at_selected"]) == 2
     i = [r["threshold"] for r in t["curve"]].index(t["threshold"])
     assert abs(t["curve"][i]["f1"] - np.mean([c[i]["f1"] for c in t["curves"].values()])) < 1e-9
+
+
+def test_threshold_metrics_multi_set():
+    from bcd import tracking
+    thr = {"threshold": 0.31, "val_at_selected": {
+        "data/LEVIR-CD": {"f1": 0.8}, "data/LEVIR-CD-degraded/blur": {"f1": 0.6}}}
+    m = tracking.threshold_metrics(thr)
+    assert m["threshold"] == 0.31
+    assert abs(m["final_val_mean_f1"] - 0.7) < 1e-12
+    assert m["final_val_blur_f1"] == 0.6 and m["final_val_LEVIR-CD_f1"] == 0.8

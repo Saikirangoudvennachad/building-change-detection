@@ -219,3 +219,28 @@ the options, what was chosen and why, and how it was checked. Numbers link to th
   three areas, against hundreds visible. Today it has 783, 142 and 676 more. That is too thin to measure at the
   image dates, so no protocol was proposed. Using today's OSM, with its post-2022 buildings, is left as an open
   option for review.
+
+### 18. Fixing the NAIP failure: an opt-in option, a labelled benchmark, one retrain
+- **What happened:** the diagnosis (16) found two causes, colour/contrast and blur. Today's OSM can give a
+  precision proxy, but no recall (17).
+- **Options:**
+  - make histogram matching the default;
+  - retrain with augmentation;
+  - switch the default to SegFormer;
+  - search over augmentations on NAIP.
+- **Chosen:**
+  - `--match-histogram` as an inference option. It becomes the default only if it changes clean LEVIR-CD val F1
+    by less than 0.002.
+  - Degraded copies of LEVIR-CD val and test (colour, blur σ = 1.5, both), fixed from NAIP statistics before any
+    training.
+  - **One** U-Net retrain with photometric and blur augmentation, with ranges set to cover NAIP. The ranges and
+    the checkpoint and threshold rules (mean F1 over clean plus the three degraded val sets) were committed
+    before the run (`77d87b3`).
+  - No search, and nothing tuned on NAIP or on test.
+- **Checked:** [robustness](robustness.md).
+  - **Histogram matching** changed clean val F1 by −0.0667, so it stays opt-in.
+  - **Test F1, both degradations:** Phase 1 U-Net 0.0083, SegFormer 0.5875, robust U-Net 0.7862. The robust
+    U-Net loses 0.023 clean F1 (0.8660 → 0.8426).
+  - **On NAIP,** the robust U-Net finds 332, 66 and 416 polygons, against 0, 5 and 0 for the Phase 1 U-Net.
+    0.5–6.1% of them touch no current OSM building.
+  - **Kept as it was:** the Phase 1 U-Net stays in the results table. The default model was not changed.

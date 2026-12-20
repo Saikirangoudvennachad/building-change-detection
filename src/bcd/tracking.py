@@ -121,6 +121,10 @@ def epoch_metrics(record: dict) -> dict[str, float]:
 
 def threshold_metrics(thr: dict) -> dict[str, float]:
     sel = thr["val_at_selected"]
+    if "f1" not in sel:  # several val sets: {root: metrics}; log each set's F1 and the mean
+        f1s = {Path(root).name: m["f1"] for root, m in sel.items()}
+        return {"threshold": thr["threshold"], "final_val_mean_f1": sum(f1s.values()) / len(f1s),
+                **{f"final_val_{name}_f1": f for name, f in f1s.items()}}
     return {"threshold": thr["threshold"],
             **{f"final_val_{k}": sel[k] for k in ("f1", "iou", "precision", "recall")}}
 

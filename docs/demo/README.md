@@ -10,6 +10,10 @@ and USDA asks to be credited. The images were accessed through the
 [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) STAC API, collection `naip`.
 Access is free and anonymous: no account and no requester-pays bucket.
 
+> **Update:** this page shows the Phase 1 U-Net and SegFormer-B0. A U-Net retrained once with colour and blur
+> augmentation finds 332, 66 and 416 polygons in Hutto, Manor and Princeton, mostly one per house. See
+> [robustness](../robustness.md#6-results-on-naip-with-the-osm-precision-proxy-added-after-training).
+
 ## Areas
 
 Each area is 2048 × 2048 pixels at 0.5 m, which is 1024 m × 1024 m (1.05 km²). I picked the areas by looking at
