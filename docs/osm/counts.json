@@ -1,0 +1,44 @@
+{
+  "source": "Overpass API (overpass-api.de), OSM (c) OpenStreetMap contributors, ODbL 1.0",
+  "areas": {
+    "hutto_tx": {
+      "dates": {
+        "before": "2018-11-01",
+        "after": "2022-06-11",
+        "now": "2026-12-20T03:14:11Z"
+      },
+      "buildings_before_date": 0,
+      "buildings_after_date": 11,
+      "buildings_now": 794,
+      "new_by_after_date_by_id": 11,
+      "new_by_after_date_not_touching_2018": 11,
+      "added_after_the_after_date_not_touching_2018": 783
+    },
+    "manor_tx": {
+      "dates": {
+        "before": "2018-11-01",
+        "after": "2022-06-11",
+        "now": "2026-12-20T03:18:26Z"
+      },
+      "buildings_before_date": 186,
+      "buildings_after_date": 186,
+      "buildings_now": 325,
+      "new_by_after_date_by_id": 0,
+      "new_by_after_date_not_touching_2018": 0,
+      "added_after_the_after_date_not_touching_2018": 142
+    },
+    "princeton_tx": {
+      "dates": {
+        "before": "2018-11-26",
+        "after": "2022-07-04",
+        "now": "2026-12-20T03:23:32Z"
+      },
+      "buildings_before_date": 2,
+      "buildings_after_date": 25,
+      "buildings_now": 698,
+      "new_by_after_date_by_id": 23,
+      "new_by_after_date_not_touching_2018": 23,
+      "added_after_the_after_date_not_touching_2018": 676
+    }
+  }
+}

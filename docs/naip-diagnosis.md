@@ -1,6 +1,6 @@
 # Why the U-Net misses the new houses on NAIP
 
-[README](../README.md) · [NAIP demo](demo/README.md) · [GeoTIFF input](geotiff.md)
+[README](../README.md) · [NAIP demo](demo/README.md) · [GeoTIFF input](geotiff.md) · [OSM check](osm-check.md) · [Decision log](decisions.md)
 
 On the [NAIP demo](demo/README.md), the U-Net INT8 static model returned 0, 5 and 0 polygons where hundreds of
 houses were built. This page tests explanations for that **without retraining anything**. Nothing here is a
@@ -196,7 +196,7 @@ is very sensitive to.
   still missed after matching. So colour and blur do not explain all of the failure.
 - **No fix is chosen here:** nothing was tuned. Using histogram matching or native resolution as a permanent
   preprocessing step would be a choice, and it needs to be made on separate dev areas and checked on report
-  areas.
+  areas. Labels for such areas are not yet available ([OSM check](osm-check.md)).
 
 ## Reproduce
 
