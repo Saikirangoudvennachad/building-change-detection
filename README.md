@@ -11,9 +11,9 @@ out, as a per-pixel change mask and as one polygon per building (GeoJSON), from 
 | 4 | Building polygons, FastAPI service, Docker, kind | building-level F1 0.695 → **0.776** for −0.0044 pixel F1, median 11 vertices per building; torch-free image, 138 MB compressed; **0 failed** requests over 3 rolling restarts under load; 2.4 pairs/s on a 4-vCPU VM |
 
 **Not published:** the dataset, and any weights: pretrained, trained, exported ONNX or INT8. No container image
-is pushed to any registry. **Licenses:** LEVIR-CD is for academic, non-commercial use only; the MiT-b0 encoder
-weights are under NVIDIA's non-commercial SegFormer license, which extends to models fine-tuned from them. See
-"Data and license" at the end.
+is pushed to any registry. **Licenses:** the code is MIT ([LICENSE](LICENSE)); that covers the code only.
+LEVIR-CD is for academic, non-commercial use only; the MiT-b0 encoder weights are under NVIDIA's non-commercial
+SegFormer license, which extends to models fine-tuned from them. See "Data and license" at the end.
 
 ## Results (Phase 1)
 
@@ -690,6 +690,11 @@ caffeinate -i uv run python scripts/load_test.py load --concurrency 1 4 8 --dura
 - **Metrics** (`src/bcd/metrics.py`): IoU, F1, precision and recall of the change class over all pixels.
 
 ## Data and license
+
+**Code license:** the code in this repository is released under the [MIT License](LICENSE)
+(copyright Saikirangoudvennachad). The MIT license covers **the code only**. It does not change the terms of the
+LEVIR-CD data or of the NVIDIA MiT-b0 weights: both stay non-commercial, as described below, and so does any model
+trained from them. No weights are published.
 
 This project uses **LEVIR-CD** by Hao Chen and Zhenwei Shi (LEVIR lab, Beihang University):
 637 bitemporal Google Earth image pairs (1024×1024, 0.5 m/pixel) from Texas, USA, with expert building-change
