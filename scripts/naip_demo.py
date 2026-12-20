@@ -4,6 +4,7 @@
     uv run python scripts/naip_demo.py detect   # `bcd detect` with the U-Net and the SegFormer INT8 static models
     uv run python scripts/naip_demo.py render   # previews + GeoJSON copies -> docs/demo/<area>/
     uv run python scripts/naip_demo.py check    # RFC 7946 checks of the GeoJSON files in docs/demo/
+    uv run python scripts/naip_demo.py social   # docs/social-preview.jpg (1280 x 640, for the GitHub repo card)
 
 Source: the Planetary Computer STAC API (collection "naip"). Reading needs a short-lived read token from its
 public SAS endpoint: free and anonymous, no account and no requester-pays bucket.
@@ -215,9 +216,40 @@ def check(names: list[str]) -> None:
             print(name, fname, len(gj["features"]), "features OK", flush=True)
 
 
+def social(name: str = "princeton_tx", out: Path = Path("docs/social-preview.jpg")) -> None:
+    """1280 x 640 card: title, then before | after | SegFormer polygons on the area's full-resolution close-up."""
+    d = RAW / name
+    src = json.loads((d / "source.json").read_text())
+    with rasterio.open(d / "after.tif") as ds:
+        crs, transform = ds.crs, ds.transform
+    before, after = _rgb(d / "before.tif"), _rgb(d / "after.tif")
+    r0, c0 = AREAS[name]["zoom"]
+    box = (c0, r0, c0 + 700, r0 + 700)
+    gj = json.loads((d / MODELS[1][1]).read_text())
+    side, gap = 400, 20
+    years = [src["years"][k]["year"] for k in ("before", "after")]
+    crops = [Image.fromarray(before).crop(box), Image.fromarray(after).crop(box),
+             overlay(after, gj, crs, transform, 1.0).crop(box)]
+    captions = [f"before (NAIP {years[0]})", f"after (NAIP {years[1]})", "detected (SegFormer-B0)"]
+    card = Image.new("RGB", (1280, 640), (17, 24, 32))
+    draw = ImageDraw.Draw(card)
+    draw.text((gap, 34), "Building change detection", font=ImageFont.load_default(size=60), fill=(255, 255, 255))
+    draw.text((gap, 112), "Two images of the same place in, new buildings out as map polygons. "
+              "PyTorch, ONNX Runtime INT8, FastAPI.", font=ImageFont.load_default(size=24), fill=(190, 200, 210))
+    font = ImageFont.load_default(size=22)
+    for i, (im, cap) in enumerate(zip(crops, captions, strict=True)):
+        x = gap + i * (side + gap)
+        card.paste(im.resize((side, side), Image.LANCZOS), (x, 190))
+        draw.text((x, 600), cap, font=font, fill=(220, 225, 230))
+    draw.text((1280 - gap, 160), "Princeton, TX. NAIP: USDA, public domain", font=ImageFont.load_default(size=16),
+              fill=(140, 150, 160), anchor="ra")
+    card.save(out, quality=90)
+    print(out, card.size, out.stat().st_size)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["fetch", "detect", "render", "check"])
+    ap.add_argument("step", choices=["fetch", "detect", "render", "check", "social"])
     ap.add_argument("--areas", nargs="+", default=list(AREAS))
     ap.add_argument("--res", type=float, default=PIXEL_M, help="fetch: output pixel size in metres")
     ap.add_argument("--size", type=int, default=AREA_PX, help="fetch: output side in pixels")
@@ -230,8 +262,10 @@ def main() -> None:
         detect(args.areas)
     elif args.step == "render":
         render(args.areas, args.panel, args.quality)
-    else:
+    elif args.step == "check":
         check(args.areas)
+    else:
+        social()
 
 
 if __name__ == "__main__":

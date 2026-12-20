@@ -89,7 +89,7 @@ def memory(args) -> dict:
         runs.append({"side_px": 1024 * n, "megapixels": round((1024 * n) ** 2 / 1e6, 2), "block": args.block,
                      "peak_rss_mb": s["peak_rss_mb"], "buildings": s["buildings"], "seconds": s["seconds"]})
         print(runs[-1], flush=True)
-    return {"command": " ".join(cmd[:1] + ["-m", "bcd.cli", "detect", "A.tif", "B.tif", "-o", "changes.geojson",
+    return {"command": " ".join(["uv", "run", "bcd", "detect", "A.tif", "B.tif", "-o", "changes.geojson",
                                           "--model", str(args.model), "--block", str(args.block)]),
             "runs": runs}
 

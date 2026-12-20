@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and cite the LEVIR-CD dataset it was trained and evaluated on."
+title: "Building change detection: LEVIR-CD models, INT8 inference, GeoJSON polygons and a web service"
+type: software
+authors:
+  - alias: Saikirangoudvennachad
+repository-code: "https://github.com/Saikirangoudvennachad/building-change-detection"
+license: MIT
+version: 0.1.0
+date-released: "2026-12-19"
+keywords:
+  - change-detection
+  - remote-sensing
+  - building-detection
+  - onnx
+  - geojson
+references:
+  - type: article
+    title: "A Spatial-Temporal Attention-Based Method and a New Dataset for Remote Sensing Image Change Detection"
+    authors:
+      - family-names: Chen
+        given-names: Hao
+      - family-names: Shi
+        given-names: Zhenwei
+    journal: "Remote Sensing"
+    volume: 12
+    issue: 10
+    start: 1662
+    year: 2020
+    doi: "10.3390/rs12101662"
+    url: "https://www.mdpi.com/2072-4292/12/10/1662"
+    notes: "LEVIR-CD dataset. Academic, non-commercial use only."
