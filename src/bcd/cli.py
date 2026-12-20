@@ -1,6 +1,6 @@
 """Command line: building changes between two GeoTIFFs.
 
-    uv run bcd detect BEFORE.tif AFTER.tif -o changes.geojson [--model PATH] [--mask-out mask.tif]
+    uv run bcd detect BEFORE.tif AFTER.tif -o changes.geojson [--model PATH] [--mask-out mask.tif] [--match-histogram]
 
 No model is shipped with this repository: train and export your own (see the README quick start). The
 default model path is $BCD_MODEL, else exports/siamese_unet/int8_static/model.onnx; its threshold is read
@@ -43,7 +43,7 @@ def detect_cmd(args: argparse.Namespace) -> int:
     cleanup = DEFAULT_CLEANUP
     try:
         with rasterio.open(args.before) as a, rasterio.open(args.after) as b:
-            res = detect(a, b, predictor, cleanup, block=args.block)
+            res = detect(a, b, predictor, cleanup, block=args.block, match_histogram=args.match_histogram)
     except GeoInputError as e:
         print(f"error ({e.reason}): {e.detail}", file=sys.stderr)
         return 2
@@ -57,7 +57,7 @@ def detect_cmd(args: argparse.Namespace) -> int:
         "buildings": md["buildings"], "total_area_m2": md["total_area_m2"],
         "size": [res.info.width, res.info.height], "pixel_size_m": md["pixel_size_m"],
         "source_crs": md["source_crs"], "area_crs": md["area_crs"], "model_version": md["model_version"],
-        "seconds": round(time.perf_counter() - t0, 2), "peak_rss_mb": round(peak_rss_mb(), 1),
+        "match_histogram": args.match_histogram, "seconds": round(time.perf_counter() - t0, 2), "peak_rss_mb": round(peak_rss_mb(), 1),
         "output": str(args.output),
     }
     print(json.dumps(summary))
@@ -75,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--model", type=Path, help="model.onnx (threshold.json next to it)")
     d.add_argument("--mask-out", type=Path, help="also write the change mask as a GeoTIFF (source grid)")
     d.add_argument("--threads", type=int, default=0, help="onnxruntime threads (0 = its default)")
+    d.add_argument("--match-histogram", action="store_true",
+                   help="match each image's colour histogram to LEVIR-CD train first (for imagery such as NAIP; "
+                        "lowers clean LEVIR-CD val F1, so off by default)")
     d.add_argument("--block", type=int, default=1024, help="pixels per side read and run at once (multiple of 256)")
     d.set_defaults(func=detect_cmd)
     args = ap.parse_args(argv)

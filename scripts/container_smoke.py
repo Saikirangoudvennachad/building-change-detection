@@ -96,8 +96,12 @@ def main() -> None:
         gbody = g.json()
         assert gbody["image"]["format"] == "geotiff" and gbody["image"]["crs"] == "EPSG:32614", gbody["image"]
         assert gbody["geojson"]["metadata"]["coordinates"].startswith("EPSG:4326")
+        # the histogram-matching option needs the packaged reference histogram (bcd/assets)
+        hm = httpx.post(f"{url}/predict", timeout=120, data={"match_histogram": "true"},
+                        files={"before": ("a.png", png(a), "image/png"), "after": ("b.png", png(b), "image/png")})
+        assert hm.status_code == 200 and hm.json()["model"]["match_histogram"] is True, hm.text
         metrics = httpx.get(f"{url}/metrics", timeout=5).text
-        assert 'bcd_requests_total{endpoint="/predict",status="200"} 2.0' in metrics
+        assert 'bcd_requests_total{endpoint="/predict",status="200"} 3.0' in metrics
         user = subprocess.run(["docker", "exec", name, "id", "-u"], capture_output=True, text=True,
                               check=True).stdout.strip()
         assert user != "0", "container runs as root"

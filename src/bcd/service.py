@@ -12,6 +12,7 @@ Settings (environment variables):
   BCD_LOG_DIR          folder for the confidence log, one JSON line per request (default logs)
   BCD_CLOSE_PX, BCD_MIN_AREA_PX, BCD_MAX_HOLE_PX, BCD_SIMPLIFY_PX   polygon cleanup (defaults: tuned on val)
   BCD_PIXEL_SIZE_M     ground size of a pixel, for areas (default 0.5, LEVIR-CD)
+  BCD_MATCH_HISTOGRAM  default of the match_histogram form field (default false; see bcd.histmatch)
 
 Endpoints: GET /healthz, GET /readyz, POST /predict, GET /metrics.
 
@@ -43,7 +44,7 @@ from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
 
-from bcd import geo
+from bcd import geo, histmatch
 from bcd.infer import TILE, Predictor
 from bcd.polygons import DEFAULT_CLEANUP, CleanupParams, mask_to_polygons, rasterize, to_geojson
 
@@ -70,6 +71,8 @@ class Settings:
     max_bytes: int = field(default_factory=lambda: _env("BCD_MAX_BYTES", 20 * 2**20, int))
     log_dir: Path = field(default_factory=lambda: Path(_env("BCD_LOG_DIR", "logs")))
     pixel_size_m: float = field(default_factory=lambda: _env("BCD_PIXEL_SIZE_M", 0.5, float))
+    match_histogram: bool = field(default_factory=lambda: _env("BCD_MATCH_HISTOGRAM", False,
+                                                              lambda v: v.lower() in ("1", "true", "yes")))
     cleanup: CleanupParams = field(default_factory=lambda: CleanupParams(
         # defaults selected on val with the U-Net INT8 static model (scripts/polygon_eval.py tune)
         close_px=_env("BCD_CLOSE_PX", DEFAULT_CLEANUP.close_px, int),
@@ -198,7 +201,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def prom():
         return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
-    def predict_geotiff(p: Predictor, da: bytes, db: bytes, transform: str | None):
+    def predict_geotiff(p: Predictor, da: bytes, db: bytes, transform: str | None, match: bool):
         from rasterio.errors import RasterioIOError
         from rasterio.io import MemoryFile
 
@@ -218,7 +221,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 try:
                     geo.check_pair(ra, rb)
                     with slots:
-                        res = geo.detect(ra, rb, p, s.cleanup)
+                        res = geo.detect(ra, rb, p, s.cleanup, match_histogram=match)
                         inside = rasterize(res.polygons, res.mask.shape)
                 except geo.GeoInputError as e:
                     raise ApiError(422, e.reason, e.detail) from None
@@ -229,18 +232,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/predict")
     def predict(before: Annotated[UploadFile, File()], after: Annotated[UploadFile, File()],
-                include_mask: Annotated[bool, Form()] = False, transform: Annotated[str | None, Form()] = None):
+                include_mask: Annotated[bool, Form()] = False, transform: Annotated[str | None, Form()] = None,
+                match_histogram: Annotated[bool | None, Form()] = None):
         t0 = time.perf_counter()
         p: Predictor | None = state["predictor"]
         if not state["ready"] or p is None:
             raise ApiError(503, "not_ready", "model not loaded")
+        match = s.match_histogram if match_histogram is None else match_histogram
         (da, fmt_a), (db, fmt_b) = read_bytes(before, "before", s), read_bytes(after, "after", s)
         if fmt_a != fmt_b:
             raise ApiError(422, "format_mismatch", f"before is {fmt_a}, after is {fmt_b}; send two of the same kind")
         if fmt_a == "geotiff":
-            res, inside = predict_geotiff(p, da, db, transform)
+            res, inside = predict_geotiff(p, da, db, transform, match)
             return respond(p, "geotiff", res.prob, res.mask, res.polygons, res.stats, inside, res.geojson,
-                           include_mask, t0, image_extra={"crs": res.info.crs.to_string()},
+                           include_mask, t0, match, image_extra={"crs": res.info.crs.to_string()},
                            changed_area_m2=res.geojson["metadata"]["total_area_m2"],
                            warnings=res.info.warnings)
         affine = parse_transform(transform)
@@ -253,6 +258,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(422, "size_not_multiple", f"image is {w}x{h}; both sides must be multiples of {TILE}")
         try:
             with slots:
+                if match:
+                    a, b = histmatch.histmatch(a), histmatch.histmatch(b)
                 pred = p.predict(a, b)
                 polys, stats = mask_to_polygons(pred.mask, s.cleanup)
                 inside = rasterize(polys, pred.mask.shape)
@@ -261,11 +268,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(500, "inference_failed", type(e).__name__) from None
         changed_px = int(inside.sum())
         return respond(p, "image", pred.prob, pred.mask, polys, stats, inside,
-                       to_geojson(polys, affine, s.pixel_size_m), include_mask, t0,
+                       to_geojson(polys, affine, s.pixel_size_m), include_mask, t0, match,
                        changed_area_m2=round(changed_px * s.pixel_size_m**2, 2))
 
     def respond(p: Predictor, fmt: str, prob: np.ndarray, mask: np.ndarray, polys: list, stats, inside: np.ndarray,
-                geojson: dict, include_mask: bool, t0: float, changed_area_m2: float,
+                geojson: dict, include_mask: bool, t0: float, match: bool, changed_area_m2: float,
                 image_extra: dict | None = None, warnings: list[str] | None = None) -> JSONResponse:
         h, w = mask.shape
         mean_in = float(prob[inside].astype(np.float32).mean()) if inside.any() else None
@@ -284,10 +291,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         model_info = {"version": p.version, "file": p.model_path.name, "sha256": p.sha256,
                       "precision": p.meta.get("precision"), "threshold": p.threshold,
                       "threshold_source": str(p.threshold_path), "cleanup": s.cleanup.__dict__,
+                      "match_histogram": match,
                       "service_version": app.version}
         clog.write({
             "ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "request_id": rid,
-            "model_version": p.version, "threshold": p.threshold, "format": fmt, "width": w, "height": h,
+            "model_version": p.version, "threshold": p.threshold, "format": fmt, "match_histogram": match,
+            "width": w, "height": h,
             "latency_ms": summary["latency_ms"], "buildings": len(polys),
             "mean_prob_in_polygons": summary["mean_probability_in_polygons"],
             "near_threshold_share": summary["near_threshold_share"],

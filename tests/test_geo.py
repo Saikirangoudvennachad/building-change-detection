@@ -255,3 +255,48 @@ def test_service_accepts_geotiff(tmp_path: Path, model_dir: Path):
         assert r.status_code == 422 and r.json()["error"] == "format_mismatch"
     logs = [json.loads(line) for f in (tmp_path / "logs").glob("*.jsonl") for line in f.read_text().splitlines()]
     assert len(logs) == 1 and logs[0]["format"] == "geotiff"
+
+
+class RecordingPredictor(DiffPredictor):
+    """Stub that records the blocks it is given."""
+
+    def __init__(self):
+        self.inputs = []
+
+    def predict(self, a: np.ndarray, b: np.ndarray) -> Prediction:
+        self.inputs.append((a.copy(), b.copy()))
+        return super().predict(a, b)
+
+
+def test_match_histogram_uses_whole_file_luts(tmp_path: Path):
+    from bcd.histmatch import histmatch
+
+    t = from_origin(620000.0, 3350000.0, 0.5, 0.5)
+    rng = np.random.default_rng(3)
+    before = rng.integers(120, 180, (512, 512, 3), dtype=np.uint8)  # bright, low contrast, like NAIP
+    after = rng.integers(110, 200, (512, 512, 3), dtype=np.uint8)
+    a, b = write_tif(tmp_path / "a.tif", before, UTM14, t), write_tif(tmp_path / "b.tif", after, UTM14, t)
+    rec = RecordingPredictor()
+    with rasterio.open(a) as ra, rasterio.open(b) as rb:
+        geo.predict_windows(ra, rb, rec, block=256, match_histogram=True)
+    blocks = [x[0] for x in rec.inputs]
+    got_a = np.concatenate([np.concatenate(blocks[0:2], 1), np.concatenate(blocks[2:4], 1)], 0)
+    assert (got_a == histmatch(before)).all()  # LUTs from the whole file, applied to every block
+    with rasterio.open(a) as ra, rasterio.open(b) as rb:
+        res = geo.detect(ra, rb, DiffPredictor(), DEFAULT_CLEANUP, match_histogram=True)
+    assert res.geojson["metadata"]["match_histogram"] is True
+
+
+def test_cli_and_service_match_histogram(tmp_path: Path, model_dir: Path, capsys):
+    t = from_origin(620000.0, 3350000.0, 0.5, 0.5)
+    a, b = square_pair(tmp_path, UTM14, t, 256, 256, slice(40, 200), slice(60, 200))
+    out = str(tmp_path / "o.geojson")
+    assert cli(["detect", str(a), str(b), "-o", out, "--model", str(model_dir / "model.onnx"), "--match-histogram"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["match_histogram"] is True
+    files = {"before": ("a.tif", a.read_bytes(), "image/tiff"), "after": ("b.tif", b.read_bytes(), "image/tiff")}
+    s = Settings(model=model_dir / "model.onnx", log_dir=tmp_path / "logs")
+    with TestClient(create_app(s)) as c:
+        r = c.post("/predict", files=files, data={"match_histogram": "true"})
+        assert r.status_code == 200 and r.json()["model"]["match_histogram"] is True
+        r = c.post("/predict", files=files)
+        assert r.status_code == 200 and r.json()["model"]["match_histogram"] is False

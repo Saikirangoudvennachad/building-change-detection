@@ -36,6 +36,7 @@ from rasterio.windows import Window
 from shapely.geometry import mapping, shape
 from shapely.geometry.polygon import orient
 
+from bcd import histmatch
 from bcd.infer import TILE
 from bcd.polygons import LEVIR_PIXEL_M, CleanupParams, PolygonStats, _affine, mask_to_polygons, n_vertices
 
@@ -159,9 +160,23 @@ def _all_valid(ds: DatasetReader) -> bool:
     return all(MaskFlags.all_valid in flags for flags in ds.mask_flag_enums)
 
 
-def predict_windows(a: DatasetReader, b: DatasetReader, predictor, block: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+def file_histogram(ds: DatasetReader, block: int = 1024) -> np.ndarray:
+    """[3, 256] counts of bands 1-3 over the whole file (valid pixels only), read block by block."""
+    hist = np.zeros((3, 256), np.int64)
+    all_valid = _all_valid(ds)
+    for r0 in range(0, ds.height, block):
+        for c0 in range(0, ds.width, block):
+            win = Window(c0, r0, min(block, ds.width - c0), min(block, ds.height - r0))
+            img = ds.read(window=win).transpose(1, 2, 0)
+            hist += histmatch.histogram(img, None if all_valid else ds.dataset_mask(window=win) > 0)
+    return hist
+
+
+def predict_windows(a: DatasetReader, b: DatasetReader, predictor, block: int = 1024,
+                    match_histogram: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Change mask (bool [H, W]) and probability (float16 [H, W]) of a checked pair, block by block.
-    Pixels that are nodata in either file are never marked as change."""
+    Pixels that are nodata in either file are never marked as change. With match_histogram, each file is first
+    matched to the LEVIR-CD train reference (bcd.histmatch), using lookup tables from its whole-file histogram."""
     if block % TILE:
         raise ValueError(f"block must be a multiple of {TILE}")
     h, w = a.height, a.width
@@ -169,11 +184,20 @@ def predict_windows(a: DatasetReader, b: DatasetReader, predictor, block: int = 
     mask = np.zeros((h, w), dtype=bool)
     prob = np.zeros((h, w), dtype=np.float16)
     check_valid = not (_all_valid(a) and _all_valid(b))
+    tables = None
+    if match_histogram:
+        ref = histmatch.reference()
+        tables = [histmatch.luts(file_histogram(ds, block), ref) for ds in (a, b)]
+
+    def read(ds, k, rows, cols):
+        img = _read_block(ds, rows, cols)
+        return img if tables is None else histmatch.apply(img, tables[k])
+
     for r0 in range(0, hp, block):
         rows = reflect_index(np.arange(r0, min(r0 + block, hp)), h)
         for c0 in range(0, wp, block):
             cols = reflect_index(np.arange(c0, min(c0 + block, wp)), w)
-            pred = predictor.predict(_read_block(a, rows, cols), _read_block(b, rows, cols))
+            pred = predictor.predict(read(a, 0, rows, cols), read(b, 1, rows, cols))
             nr, nc = min(r0 + block, h) - r0, min(c0 + block, w) - c0
             if nr <= 0 or nc <= 0:
                 continue
@@ -233,10 +257,11 @@ class GeoResult:
     geojson: dict
 
 
-def detect(a: DatasetReader, b: DatasetReader, predictor, cleanup: CleanupParams, block: int = 1024) -> GeoResult:
+def detect(a: DatasetReader, b: DatasetReader, predictor, cleanup: CleanupParams, block: int = 1024,
+           match_histogram: bool = False) -> GeoResult:
     """Full GeoTIFF path: check, predict block by block, polygons, EPSG:4326 GeoJSON."""
     info = check_pair(a, b)
-    mask, prob = predict_windows(a, b, predictor, block)
+    mask, prob = predict_windows(a, b, predictor, block, match_histogram)
     polys, stats = mask_to_polygons(mask, cleanup)
     features = to_wgs84_features(polys, prob, info)
     gj = {
@@ -251,6 +276,7 @@ def detect(a: DatasetReader, b: DatasetReader, predictor, cleanup: CleanupParams
             "model_version": getattr(predictor, "version", None), "threshold": predictor.threshold,
             "cleanup_px": cleanup.__dict__, "buildings": len(features),
             "total_area_m2": round(sum(ft["properties"]["area_m2"] for ft in features), 1),
+            "match_histogram": match_histogram,
             "warnings": info.warnings,
         },
     }

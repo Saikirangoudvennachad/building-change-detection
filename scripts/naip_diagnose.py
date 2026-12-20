@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import naip_demo as nd
 
 from bcd import geo
+from bcd.histmatch import histmatch, match_lut  # noqa: F401  (match_lut re-exported for tests)
 from bcd.infer import MEAN, STD, Predictor
 from bcd.polygons import DEFAULT_CLEANUP, mask_to_polygons
 
@@ -114,21 +115,6 @@ def stats(args) -> None:
             np.save(OUT / f"luma_{area}_{side}.npy", a.luma)
     (OUT / "stats.json").write_text(json.dumps(res, indent=2) + "\n")
     print(json.dumps(res, indent=2))
-
-
-def match_lut(src_hist: np.ndarray, ref_hist: np.ndarray) -> np.ndarray:
-    """LUT[v] = smallest r with CDF_ref(r) >= CDF_src(v)."""
-    cs = np.cumsum(src_hist) / src_hist.sum()
-    cr = np.cumsum(ref_hist) / ref_hist.sum()
-    return np.clip(np.searchsorted(cr, cs, side="left"), 0, 255).astype(np.uint8)
-
-
-def histmatch(img: np.ndarray, ref: np.ndarray) -> np.ndarray:
-    out = np.empty_like(img)
-    for c in range(3):
-        h = np.bincount(img[..., c].ravel(), minlength=256)
-        out[..., c] = match_lut(h, ref[c])[img[..., c]]
-    return out
 
 
 def variants(args) -> None:

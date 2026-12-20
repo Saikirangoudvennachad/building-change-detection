@@ -1,14 +1,10 @@
-"""Histogram specification used by scripts/naip_diagnose.py (no data, no weights)."""
+"""Histogram specification (bcd.histmatch, used by scripts/naip_diagnose.py and the --match-histogram option)."""
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from naip_diagnose import histmatch, match_lut
+from bcd.histmatch import histmatch, match_lut, reference
 
 
 def test_matching_to_own_histogram_is_identity():
@@ -30,3 +26,9 @@ def test_lut_is_monotone():
     rng = np.random.default_rng(2)
     lut = match_lut(rng.integers(1, 50, 256), rng.integers(1, 50, 256))
     assert (np.diff(lut.astype(int)) >= 0).all() and lut.dtype == np.uint8
+
+
+def test_reference_asset_is_levir_train_counts():
+    ref = reference()
+    assert ref.shape == (3, 256) and (ref >= 0).all()
+    assert ref[0].sum() == ref[1].sum() == ref[2].sum() == 445 * 2 * 1024 * 1024

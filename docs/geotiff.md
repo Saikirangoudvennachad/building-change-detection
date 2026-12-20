@@ -39,6 +39,20 @@ The pair must be readable without reprojecting anything. Nothing is resampled si
 outside 0.4–0.625 m (0.5 m × or ÷ 1.25), a warning is printed and included in the output. The run is not
 blocked.
 
+## Histogram matching (opt-in)
+
+`--match-histogram` (CLI) or `match_histogram=true` (service form field; default from `BCD_MATCH_HISTOGRAM`,
+false) first matches each image's colour histogram to LEVIR-CD train (`bcd.histmatch`).
+- **Method:** histogram specification per channel, as in the [NAIP diagnosis](naip-diagnosis.md#2-colour-and-brightness-histogram-matching).
+- **Reference:** the 3 × 256 pixel counts in `src/bcd/assets/levir_train_histogram.json`. These are counts only,
+  no images.
+- **GeoTIFFs:** the lookup tables come from each file's whole-image histogram, read block by block, and are then
+  applied to every block.
+
+**It is off by default** because it hurts on clean LEVIR-CD. On val, the U-Net INT8 static model's F1 drops from
+**0.8721 to 0.8054** (−0.067), far outside the 0.002 tolerance set for making it the default. On the NAIP areas
+it helps: the U-Net went from 0 / 5 / 0 to 170 / 32 / 97 polygons (see the diagnosis).
+
 ## How it runs
 
 - **Any size:** sides that are not multiples of 256 are padded by mirror reflection (edge pixel not repeated) up

@@ -19,7 +19,8 @@ from bcd.models import build_model
 from bcd.onnx_export import export
 from bcd.service import Settings, create_app
 
-LOG_KEYS = {"ts", "request_id", "model_version", "threshold", "format", "width", "height", "latency_ms", "buildings",
+LOG_KEYS = {"ts", "request_id", "model_version", "threshold", "format", "match_histogram",
+            "width", "height", "latency_ms", "buildings",
             "mean_prob_in_polygons", "near_threshold_share"}
 
 
